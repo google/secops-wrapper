@@ -378,6 +378,12 @@ class ValueType(Enum):
     EMAIL = "EMAIL"
     USERNAME = "USERNAME"
 
+# Chronicle region identifiers become the leading DNS label of the API host
+# (e.g. "us" -> "us-chronicle.googleapis.com"). Restrict them to a single
+# lowercase DNS label so a crafted value cannot redirect AuthorizedSession
+# requests (and the caller's OAuth bearer token) to an attacker-controlled
+# host.
+_REGION_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 class BaseUrl(str):
     """Chronicle base url generation based on version and region.
@@ -409,6 +415,11 @@ class BaseUrl(str):
             return "autopush-chronicle.sandbox.googleapis.com"
         elif region == "staging":
             return "staging-chronicle.sandbox.googleapis.com"
+        elif not isinstance(region, str) or not _REGION_RE.fullmatch(region):
+            raise ValueError(
+                f"Invalid Chronicle region {region!r}: expected a lowercase "
+                "region identifier such as 'us', 'eu', or 'asia-southeast1'."
+            )
         else:
             return f"{region}-chronicle.googleapis.com"
 
