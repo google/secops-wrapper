@@ -34,4 +34,5 @@ def test_base_url_valid_regions(region, expected_domain):
     ],
 )
 def test_base_url_rejects_invalid_region(bad_region):
-    with pytest.raises(ValueError, match="Invalid Chronicle r    with pytest.raises(ValueError, mabad_region)
+    with pytest.raises(ValueError, match="Invalid Chronicle region"):
+        BaseUrl._get_domain(bad_region)
