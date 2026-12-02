@@ -168,8 +168,10 @@ def validate_project_id(project_id: str) -> str:
 
 def validate_customer_id(customer_id: str) -> str:
     """Validate a Chronicle customer/instance identifier."""
-    if not isinstance(customer_id, str) or not _CUSTOMER_ID_RE.fullmatch(
-        customer_id
+    if (
+        not isinstance(customer_id, str)
+        or customer_id == "-"
+        or not _CUSTOMER_ID_RE.fullmatch(customer_id)
     ):
         raise ValueError(
             f"Invalid customer_id {customer_id!r}: expected alphanumeric "
@@ -206,7 +208,7 @@ def validate_path_segment(
     redirect to sibling endpoints, or invoke unintended ``:customMethod``
     actions.
     """
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or not value.strip():
         raise ValueError(f"Invalid {field_name}: must be a non-empty string.")
     if _has_control_chars(value):
         raise ValueError(
@@ -273,7 +275,7 @@ def extract_resource_id(
     matching ``projects/{p}/locations/{l}/instances/{i}/{collection}/{id}``
     via ``google.api_core.path_template.validate``.
     """
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or not value.strip():
         raise ValueError(f"Invalid {field_name}: must be a non-empty string.")
     if value.startswith("projects/"):
         tmpl = (
@@ -309,11 +311,13 @@ def validate_request_url(
     if (
         not isinstance(url, str)
         or not url
+        or not url.isascii()
         or _has_control_chars(url)
         or any(ch.isspace() for ch in url)
     ):
         raise ValueError(
-            "Invalid request URL: empty, whitespace, or control chars."
+            "Invalid request URL: empty, non-ASCII, whitespace, or control "
+            "chars."
         )
     if "\\" in url:
         raise ValueError(
@@ -329,13 +333,17 @@ def validate_request_url(
         raise ValueError(
             f"Invalid request URL {url!r}: URL userinfo is not allowed."
         )
+    if parsed.port is not None or ":" in parsed.netloc:
+        raise ValueError(
+            f"Invalid request URL {url!r}: explicit port is not allowed."
+        )
     if parsed.query or parsed.fragment or "?" in url or "#" in url:
         raise ValueError(
             f"Invalid request URL {url!r}: query or fragment smuggling in "
             "URL path is not allowed."
         )
     if allowed_hosts is not None:
-        if parsed.port is not None or parsed.hostname not in allowed_hosts:
+        if parsed.netloc.lower() not in allowed_hosts:
             raise ValueError(
                 f"Refusing authenticated request to untrusted host "
                 f"{parsed.hostname!r}."
@@ -351,7 +359,16 @@ def validate_request_url(
             f"Invalid request URL path in {url!r}: empty segment not allowed."
         )
     for segment in raw_path.lstrip("/").split("/"):
-        decoded = unquote(segment)
+        try:
+            decoded = unquote(segment, errors="strict")
+            decoded_no_literal_colon = unquote(
+                segment.replace(":", ""), errors="strict"
+            )
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                f"Invalid UTF-8 percent-encoding in segment {segment!r} "
+                f"of {url!r}."
+            ) from exc
         if (
             not segment
             or segment in (".", "..")
@@ -363,7 +380,7 @@ def validate_request_url(
             or "%" in decoded
             or ";" in segment
             or ";" in decoded
-            or ":" in unquote(segment.replace(":", ""))
+            or ":" in decoded_no_literal_colon
             or ".." in segment
             or ".." in decoded
             or _has_control_chars(decoded)

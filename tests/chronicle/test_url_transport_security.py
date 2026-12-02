@@ -22,6 +22,7 @@ import pytest
 import requests
 from google.auth.transport.requests import AuthorizedSession
 
+from secops.auth import LogRetry, RetryConfig
 from secops.client import SecOpsClient
 from secops.chronicle import (
     alert,
@@ -29,6 +30,7 @@ from secops.chronicle import (
     data_export,
     data_table,
     feeds,
+    gemini,
     log_ingest,
     parser,
     rule,
@@ -45,6 +47,7 @@ from secops.chronicle.utils.request_utils import (
 from secops.chronicle.utils.url_utils import (
     expand_endpoint,
     extract_resource_id,
+    validate_path_segment,
     validate_request_url,
 )
 
@@ -268,6 +271,36 @@ class TestSessionHostPinning:
             "https://us-chronicle.googleapis.com/v1alpha/rules"
         ]
 
+    @pytest.mark.parametrize(
+        ("retry_config", "expected_total", "expect_log_retry"),
+        [
+            (False, 0, False),
+            ({"total": 2}, 2, True),
+            (RetryConfig(total=3), 3, True),
+        ],
+    )
+    def test_retry_config_variants_preserved_after_host_pinning(
+        self,
+        retry_config: RetryConfig | dict[str, int] | bool,
+        expected_total: int,
+        expect_log_retry: bool,
+    ) -> None:
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="us",
+                retry_config=retry_config,
+            )
+        adapter = client.session.get_adapter(
+            "https://us-chronicle.googleapis.com/v1alpha/rules"
+        )
+        assert adapter.max_retries.total == expected_total
+        assert isinstance(adapter.max_retries, LogRetry) is expect_log_retry
+
 
 class TestRegionProjectCustomerValidation:
     """Verify SSRF and identifier validation at client init and data_export."""
@@ -425,7 +458,15 @@ class TestRegionProjectCustomerValidation:
 
     @pytest.mark.parametrize(
         "bad_customer",
-        ["", "cust/../evil", "cust/evil", "cust?x=1", "cust#frag", "cust%2f"],
+        [
+            "",
+            "-",
+            "cust/../evil",
+            "cust/evil",
+            "cust?x=1",
+            "cust#frag",
+            "cust%2f",
+        ],
     )
     def test_invalid_customer_id_rejected(self, bad_customer: str) -> None:
         with patch("secops.auth.SecOpsAuth") as mock_auth:
@@ -436,6 +477,10 @@ class TestRegionProjectCustomerValidation:
                     region="us",
                 )
             mock_auth.assert_not_called()
+
+    def test_base_url_rejects_invalid_api_version(self) -> None:
+        with pytest.raises(ValueError):
+            BaseUrl("v1alpha/../evil", region="us")  # type: ignore[arg-type]
 
 
 class TestStructuralPathInjectionPrevention:
@@ -466,6 +511,59 @@ class TestStructuralPathInjectionPrevention:
         with pytest.raises(ValueError):
             feeds.disable_feed(chronicle_client, "f1/extra")
         chronicle_client.session.request.assert_not_called()
+
+    def test_gemini_query_rejects_bad_conversation_id_without_opt_in_rpc(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        with pytest.raises(ValueError, match="conversation_id"):
+            gemini.query_gemini(
+                chronicle_client, "hello", conversation_id="../opt-in"
+            )
+        chronicle_client.session.request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad_segment",
+        [
+            "",
+            "   ",
+            "\u00a0",
+            None,
+            123,
+            "a\x00b",
+            "a\x85b",
+            "dt@1",
+        ],
+    )
+    def test_validate_path_segment_rejects_at_whitespace_and_controls(
+        self, bad_segment: object
+    ) -> None:
+        with pytest.raises(ValueError):
+            validate_path_segment(
+                bad_segment,  # type: ignore[arg-type]
+                field_name="table_id",
+                allow_at=False,
+            )
+
+    @pytest.mark.parametrize(
+        "bad_resource_id",
+        [
+            None,
+            123,
+            "abc\x00def",
+            "abc\x85def",
+            "abc?foo=1",
+            "abc#frag",
+            "abc\\def",
+            "abc%2fdef",
+            "/leading",
+            "trailing/",
+        ],
+    )
+    def test_format_resource_id_rejects_unsafe_inputs(
+        self, bad_resource_id: object
+    ) -> None:
+        with pytest.raises(ValueError):
+            format_resource_id(bad_resource_id)  # type: ignore[arg-type]
 
     def test_aip_resource_name_collection_mismatch_and_traversal_blocked(
         self, chronicle_client: ChronicleClient
@@ -592,6 +690,7 @@ class TestTransportUrlDefenseInDepth:
         [
             "",
             "http://us-chronicle.googleapis.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com:/v1alpha/rules",
             "https://us-chronicle.googleapis.com:443/v1alpha/rules",
             "https://us-chronicle.googleapis.com:8443/v1alpha/rules",
             "https://user@us-chronicle.googleapis.com/v1alpha/rules",
@@ -599,6 +698,9 @@ class TestTransportUrlDefenseInDepth:
             "https://us-chronicle.googleapis.com/v1alpha/rules?x=1",
             "https://us-chronicle.googleapis.com/v1alpha/rules#frag",
             "https://us-chronicle.googleapis.com/v1alpha/rules/ru_1 foo",
+            "https://us-chronicle.googleapis.com/v1alpha/rules/%80",
+            "https://us-chronicle.googleapis.com/v1alpha/rules/%c0%af",
+            "https://us-chronicle.googleapis.com/v1alpha/rules/测试",
         ],
     )
     def test_validate_request_url_rejects_port_scheme_userinfo_and_smuggling(
@@ -607,6 +709,8 @@ class TestTransportUrlDefenseInDepth:
         allowed = frozenset({"us-chronicle.googleapis.com"})
         with pytest.raises(ValueError):
             validate_request_url(bad_url, allowed_hosts=allowed)
+        with pytest.raises(ValueError):
+            validate_request_url(bad_url, allowed_hosts=None)
 
     def test_validate_request_url_allows_literal_colons_in_domain_and_action(
         self,

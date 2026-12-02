@@ -396,11 +396,12 @@ class BaseUrl(str):
     """
 
     def __new__(cls, version: APIVersion, region: str = "us"):
+        selected_version = APIVersion(version)
         domain = cls._get_domain(region)
-        return super().__new__(cls, f"https://{domain}/{version}")
+        return super().__new__(cls, f"https://{domain}/{selected_version}")
 
     def __init__(self, version: APIVersion, region: str = "us"):
-        self._default = version
+        self._default = APIVersion(version)
         self._region = region
 
     @staticmethod

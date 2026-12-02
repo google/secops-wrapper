@@ -418,10 +418,21 @@ def query_gemini(
             False
         )
 
+    endpoint_path: str | None = None
+    if conversation_id:
+        endpoint_path = expand_endpoint(
+            "users/me/conversations/{conversation_id}/messages",
+            conversation_id=conversation_id,
+        )
+
     try:
         # Create a new conversation if one wasn't provided
         if not conversation_id:
             conversation_id = create_conversation(client)
+            endpoint_path = expand_endpoint(
+                "users/me/conversations/{conversation_id}/messages",
+                conversation_id=conversation_id,
+            )
 
         payload = {
             "input": {
@@ -433,16 +444,15 @@ def query_gemini(
         response_data = chronicle_request(
             client,
             method="POST",
-            endpoint_path=expand_endpoint(
-                "users/me/conversations/{conversation_id}/messages",
-                conversation_id=conversation_id,
-            ),
+            endpoint_path=endpoint_path,
             json=payload,
             error_message="Failed to query Gemini",
         )
 
         return GeminiResponse.from_api_response(response_data)
 
+    except ValueError:
+        raise
     except Exception as e:
         error_message = f"Failed to query Gemini: {str(e)}"
         error_response_body = ""
