@@ -1,0 +1,469 @@
+# Copyright 2025 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+"""Security unit tests for host-pinned Chronicle transport and URI templates."""
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+import requests
+from google.auth.transport.requests import AuthorizedSession
+
+from secops.client import SecOpsClient
+from secops.chronicle import (
+    alert,
+    dashboard,
+    data_export,
+    data_table,
+    feeds,
+    log_ingest,
+    parser,
+    rule,
+    watchlist,
+)
+from secops.chronicle.client import BaseUrl, ChronicleClient
+from secops.chronicle.models import APIVersion
+from secops.chronicle.soar.integration import integrations
+from secops.chronicle.utils.format_utils import format_resource_id
+from secops.chronicle.utils.request_utils import (
+    chronicle_request,
+    chronicle_request_bytes,
+)
+
+CUSTOMER_UUID = "a1b2c3d4-e5f6-4321-abcd-ef1234567890"
+PROJECT_ID = "secops-project-123"
+
+BAD_REGIONS = [
+    "attacker.example#",
+    "attacker.example/exfil#",
+    "attacker.example.com/?x=",
+    "us@attacker.example",
+    "us:443",
+    "us.evil.com",
+    "us/evil",
+    "../staging",
+    "US",
+    "-us",
+    "us-",
+    "a" * 54,
+    "us\r\nHost: evil.example",
+    "us\n",
+    "us\x00",
+    "us\\evil",
+    "us%2f..",
+    "",
+    None,
+    123,
+]
+
+
+@pytest.fixture(name="chronicle_client")
+def _chronicle_client() -> ChronicleClient:
+    """Create a real ChronicleClient with a mocked session."""
+    with patch("secops.auth.SecOpsAuth") as mock_auth:
+        mock_session = Mock()
+        mock_session.headers = {}
+        mock_resp = Mock()
+        mock_resp.status_code = 200
+        mock_resp.headers = {"Content-Type": "application/json"}
+        mock_resp.text = "{}"
+        mock_resp.json.return_value = {}
+        mock_resp.content = b"PK\x03\x04"
+        mock_session.request.return_value = mock_resp
+        mock_auth.return_value.session = mock_session
+        return ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="us",
+        )
+
+
+class TestSessionHostPinning:
+    """Verify AuthorizedSession removes catch-all adapters and pins hosts."""
+
+    def test_authorized_session_mounts_only_region_hosts(self) -> None:
+        creds = Mock()
+        session = AuthorizedSession(creds)
+        client = ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="us",
+            session=session,
+        )
+
+        assert set(client.session.adapters.keys()) == {
+            "https://us-chronicle.googleapis.com/",
+            "https://chronicle.us.rep.googleapis.com/",
+        }
+        # OAuth token-refresh session remains independent and intact.
+        assert "https://" in client.session._auth_request_session.adapters
+
+    def test_sandbox_session_mounts_only_sandbox_host(self) -> None:
+        session = AuthorizedSession(Mock())
+        client = ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="staging",
+            session=session,
+        )
+        assert list(client.session.adapters.keys()) == [
+            "https://staging-chronicle.sandbox.googleapis.com/",
+        ]
+
+    @pytest.mark.parametrize(
+        "untrusted_url",
+        [
+            "https://attacker.example#-chronicle.googleapis.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com.evil.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com@evil.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com:8443/v1alpha/rules",
+            "https://us-chronicle.googleapis.com?x=1",
+            "http://us-chronicle.googleapis.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com\\@evil.com/",
+            "https://eu-chronicle.googleapis.com/v1alpha/rules",
+        ],
+    )
+    def test_pinned_session_blocks_untrusted_urls_before_network(
+        self, untrusted_url: str
+    ) -> None:
+        session = AuthorizedSession(Mock())
+        client = ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="us",
+            session=session,
+        )
+        with pytest.raises(requests.exceptions.InvalidSchema):
+            client.session.get_adapter(untrusted_url)
+
+    def test_pinned_session_allows_expected_chronicle_and_rep_urls(self) -> None:
+        session = AuthorizedSession(Mock())
+        client = ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="europe-west2",
+            session=session,
+        )
+        assert client.session.get_adapter(
+            "https://europe-west2-chronicle.googleapis.com/v1alpha/rules"
+        )
+        assert client.session.get_adapter(
+            "https://chronicle.europe-west2.rep.googleapis.com/v1alpha/dataExports"
+        )
+
+
+class TestRegionProjectCustomerValidation:
+    """Verify SSRF and identifier validation at client init and data_export."""
+
+    @pytest.mark.parametrize("bad_region", BAD_REGIONS)
+    def test_chronicle_client_rejects_bad_region_before_auth(
+        self, bad_region: object
+    ) -> None:
+        with patch("secops.auth.SecOpsAuth") as mock_auth:
+            with pytest.raises(ValueError, match="Invalid Chronicle region"):
+                ChronicleClient(
+                    customer_id=CUSTOMER_UUID,
+                    project_id=PROJECT_ID,
+                    region=bad_region,  # type: ignore[arg-type]
+                )
+            mock_auth.assert_not_called()
+
+    @pytest.mark.parametrize("bad_region", BAD_REGIONS)
+    def test_secops_client_base_url_and_data_export_reject_bad_region(
+        self, bad_region: object
+    ) -> None:
+        with pytest.raises(ValueError, match="Invalid Chronicle region"):
+            BaseUrl(APIVersion.V1ALPHA, region=bad_region)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="Invalid Chronicle region"):
+            data_export._get_base_url(
+                SimpleNamespace(
+                    region=bad_region,
+                    base_url="https://us-chronicle.googleapis.com/v1",
+                )
+            )
+        with patch("secops.client.SecOpsAuth") as mock_auth:
+            mock_auth.return_value.session = Mock(headers={})
+            mock_auth.return_value.credentials = Mock()
+            sdk = SecOpsClient()
+            with pytest.raises(ValueError, match="Invalid Chronicle region"):
+                sdk.chronicle(
+                    customer_id=CUSTOMER_UUID,
+                    project_id=PROJECT_ID,
+                    region=bad_region,  # type: ignore[arg-type]
+                )
+
+    @pytest.mark.parametrize(
+        ("region", "expected_domain"),
+        [
+            ("us", "us-chronicle.googleapis.com"),
+            ("eu", "eu-chronicle.googleapis.com"),
+            ("europe", "europe-chronicle.googleapis.com"),
+            ("europe-west2", "europe-west2-chronicle.googleapis.com"),
+            ("asia-southeast1", "asia-southeast1-chronicle.googleapis.com"),
+            ("africa-south1", "africa-south1-chronicle.googleapis.com"),
+            ("a" * 53, f"{'a' * 53}-chronicle.googleapis.com"),
+            ("dev", "autopush-chronicle.sandbox.googleapis.com"),
+            ("staging", "staging-chronicle.sandbox.googleapis.com"),
+        ],
+    )
+    def test_valid_regions_supported(
+        self, region: str, expected_domain: str
+    ) -> None:
+        assert BaseUrl._get_domain(region) == expected_domain
+
+    def test_post_init_region_and_base_url_mutations_blocked(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        chronicle_client.base_url._region = "attacker.example#"
+        with pytest.raises(ValueError, match="Invalid Chronicle region"):
+            chronicle_request(
+                chronicle_client, method="GET", endpoint_path="rules"
+            )
+        with pytest.raises(ValueError, match="Invalid Chronicle region"):
+            chronicle_request(
+                chronicle_client,
+                method="GET",
+                endpoint_path="rules",
+                api_version=APIVersion.V1,
+            )
+
+        chronicle_client.base_url = "https://attacker.example/v1alpha"
+        with pytest.raises(ValueError, match="untrusted host"):
+            chronicle_request(
+                chronicle_client, method="GET", endpoint_path="rules"
+            )
+        now = datetime.now(timezone.utc)
+        with pytest.raises(ValueError, match="untrusted host"):
+            alert.get_alerts(
+                chronicle_client,
+                start_time=now - timedelta(hours=1),
+                end_time=now,
+            )
+        chronicle_client.session.request.assert_not_called()
+        chronicle_client.session.get.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad_project",
+        [
+            "",
+            "a",
+            "a" * 64,
+            "-bad",
+            "bad-",
+            "MyProject",
+            "proj/../ect",
+            "proj..ect",
+            "proj/ect",
+            "proj?x=1",
+            "proj#frag",
+            "proj%2f",
+            "proj\r\n",
+        ],
+    )
+    def test_invalid_project_id_rejected(self, bad_project: str) -> None:
+        with patch("secops.auth.SecOpsAuth") as mock_auth:
+            with pytest.raises(ValueError, match="Invalid project_id"):
+                ChronicleClient(
+                    customer_id=CUSTOMER_UUID,
+                    project_id=bad_project,
+                    region="us",
+                )
+            mock_auth.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "good_project",
+        ["ab", "my-project-123", "123456789012", "google.com:my-secops-proj"],
+    )
+    def test_valid_project_id_accepted(self, good_project: str) -> None:
+        with patch("secops.auth.SecOpsAuth") as mock_auth:
+            mock_auth.return_value.session = Mock(headers={})
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=good_project,
+                region="us",
+            )
+            assert client.instance_id == (
+                f"projects/{good_project}/locations/us/instances/{CUSTOMER_UUID}"
+            )
+
+    @pytest.mark.parametrize(
+        "bad_customer",
+        ["", "cust/../evil", "cust/evil", "cust?x=1", "cust#frag", "cust%2f"],
+    )
+    def test_invalid_customer_id_rejected(self, bad_customer: str) -> None:
+        with patch("secops.auth.SecOpsAuth") as mock_auth:
+            with pytest.raises(ValueError, match="Invalid customer_id"):
+                ChronicleClient(
+                    customer_id=bad_customer,
+                    project_id=PROJECT_ID,
+                    region="us",
+                )
+            mock_auth.assert_not_called()
+
+
+class TestStructuralPathInjectionPrevention:
+    """Verify uritemplate + path_template block traversal & sibling injection."""
+
+    def test_sibling_endpoint_and_custom_method_injection_blocked(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        # Payloads that previously slipped past post-interpolation regexes:
+        with pytest.raises(ValueError):
+            data_export.get_data_export(chronicle_client, "exp1:cancel")
+        with pytest.raises(ValueError):
+            rule.get_rule(chronicle_client, "ru_123/deployment")
+        with pytest.raises(ValueError):
+            rule.delete_rule(chronicle_client, "ru_123/deployment")
+        with pytest.raises(ValueError):
+            dashboard.get_dashboard(chronicle_client, "dash1/extra")
+        with pytest.raises(ValueError):
+            dashboard.get_dashboard(chronicle_client, "dash1:export")
+        with pytest.raises(ValueError):
+            data_table.get_data_table(chronicle_client, "t1/dataTableRows")
+        with pytest.raises(ValueError):
+            watchlist.get_watchlist(chronicle_client, "wl_1/../other")
+        with pytest.raises(ValueError):
+            parser.get_parser(chronicle_client, "WINDOWS", "p1:activate")
+        with pytest.raises(ValueError):
+            integrations.get_integration(chronicle_client, "int1:export")
+        with pytest.raises(ValueError):
+            feeds.disable_feed(chronicle_client, "f1/extra")
+        chronicle_client.session.request.assert_not_called()
+
+    def test_aip_resource_name_collection_mismatch_and_traversal_blocked(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        with pytest.raises(ValueError):
+            feeds.get_feed(chronicle_client, "../other")
+        with pytest.raises(ValueError):
+            feeds.get_feed(
+                chronicle_client,
+                f"projects/{PROJECT_ID}/locations/us/instances/"
+                f"{CUSTOMER_UUID}/rules/ru_1",
+            )
+        with pytest.raises(ValueError):
+            log_ingest.extract_forwarder_id(
+                f"projects/{PROJECT_ID}/locations/us/instances/"
+                f"{CUSTOMER_UUID}/rules/ru_1"
+            )
+        with pytest.raises(ValueError):
+            log_ingest.extract_forwarder_id("projects/p/forwarders/../evil")
+        with pytest.raises(ValueError):
+            format_resource_id("projects/p/../other/rules/ru_1")
+        chronicle_client.session.request.assert_not_called()
+
+    def test_valid_aip_resource_names_and_special_identifiers_preserved(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        # AIP-162 rule revisions preserve literal '@'.
+        for rev in (
+            "ru_12345678-90ab-4321-abcd-123456789abc@v_1700000000_123456789",
+            "ru_12345678-90ab-4321-abcd-123456789abc@-",
+        ):
+            rule.get_rule(chronicle_client, rev)
+            last_url = chronicle_client.session.request.call_args.kwargs["url"]
+            assert last_url.endswith(f"/rules/{rev}")
+
+        # SOAR integration names with spaces are RFC 6570 percent-encoded.
+        integrations.get_integration(chronicle_client, "My Integration")
+        last_url = chronicle_client.session.request.call_args.kwargs["url"]
+        assert last_url.endswith("/integrations/My%20Integration")
+
+        # Full AIP feed resource name extracts terminal feed ID.
+        feeds.get_feed(
+            chronicle_client,
+            f"projects/{PROJECT_ID}/locations/us/instances/"
+            f"{CUSTOMER_UUID}/feeds/feed-123",
+        )
+        last_url = chronicle_client.session.request.call_args.kwargs["url"]
+        assert last_url.endswith("/feeds/feed-123")
+
+
+class TestTransportUrlDefenseInDepth:
+    """Verify urlsplit validation across request helpers and alert.get_alerts."""
+
+    @pytest.mark.parametrize(
+        "bad_endpoint",
+        [
+            "",
+            "/rules",
+            "//attacker.example/exfil",
+            "rules/",
+            "rules//ru_1",
+            "rules/..",
+            "rules/../watchlists",
+            "rules/ru_1?force=true",
+            "rules/ru_1#frag",
+            "rules/%2e%2e/watchlists",
+            "rules/ru_1%2fdeployment",
+            "rules/ru_1%252fother",
+            "rules/ru_1%3fadmin=1",
+            "rules\\..\\watchlists",
+            "rules/ru_1\x00",
+            "rules/ru_1\r\nX-Injected: 1",
+        ],
+    )
+    def test_request_helpers_reject_unsafe_endpoint_paths(
+        self, chronicle_client: ChronicleClient, bad_endpoint: str
+    ) -> None:
+        with pytest.raises(ValueError):
+            chronicle_request(
+                chronicle_client, method="GET", endpoint_path=bad_endpoint
+            )
+        with pytest.raises(ValueError):
+            chronicle_request_bytes(
+                chronicle_client, method="GET", endpoint_path=bad_endpoint
+            )
+        chronicle_client.session.request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad_instance",
+        [
+            "",
+            "/projects/p/locations/us/instances/c",
+            "projects/p/locations/us/instances/c/",
+            "projects/p/../../evil",
+            "projects/p/locations/us/instances/c?foo=1",
+            "projects/p/locations/us/instances/c#frag",
+            "projects/p/locations/us/instances/c%2f..",
+            "projects/p/locations/us/instances/c\r\n",
+            None,
+            12345,
+        ],
+    )
+    def test_mutated_instance_id_rejected_across_all_transports(
+        self, chronicle_client: ChronicleClient, bad_instance: object
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        chronicle_client.instance_id = bad_instance  # type: ignore[assignment]
+        with pytest.raises(ValueError):
+            chronicle_request(
+                chronicle_client, method="GET", endpoint_path="rules"
+            )
+        with pytest.raises(ValueError):
+            chronicle_request_bytes(
+                chronicle_client,
+                method="GET",
+                endpoint_path="integrations/Slack:export",
+            )
+        with pytest.raises(ValueError):
+            alert.get_alerts(
+                chronicle_client,
+                start_time=now - timedelta(hours=1),
+                end_time=now,
+            )
+        chronicle_client.session.request.assert_not_called()
+        chronicle_client.session.get.assert_not_called()

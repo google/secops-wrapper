@@ -25,6 +25,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import APIError, SecOpsError
 
 
@@ -55,7 +56,11 @@ def activate_parser(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/parsers/{id}:activate",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}:activate",
+            log_type=log_type,
+            parser_id=id,
+        ),
         json={},
         error_message="Failed to activate parser",
     )
@@ -82,9 +87,11 @@ def activate_release_candidate_parser(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            f"logTypes/{log_type}/parsers/{id}"
-            ":activateReleaseCandidateParser"
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}"
+            ":activateReleaseCandidateParser",
+            log_type=log_type,
+            parser_id=id,
         ),
         json={},
         error_message="Failed to activate parser",
@@ -112,7 +119,11 @@ def copy_parser(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/parsers/{id}:copy",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}:copy",
+            log_type=log_type,
+            parser_id=id,
+        ),
         json={},
         error_message="Failed to copy parser",
     )
@@ -146,7 +157,9 @@ def create_parser(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/parsers",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers", log_type=log_type
+        ),
         json=body,
         error_message="Failed to create parser",
     )
@@ -173,7 +186,11 @@ def deactivate_parser(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/parsers/{id}:deactivate",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}:deactivate",
+            log_type=log_type,
+            parser_id=id,
+        ),
         json={},
         error_message="Failed to deactivate parser",
     )
@@ -204,7 +221,11 @@ def delete_parser(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"logTypes/{log_type}/parsers/{id}",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}",
+            log_type=log_type,
+            parser_id=id,
+        ),
         params=params,
         error_message="Failed to delete parser",
     )
@@ -231,7 +252,11 @@ def get_parser(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"logTypes/{log_type}/parsers/{id}",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers/{parser_id}",
+            log_type=log_type,
+            parser_id=id,
+        ),
         error_message="Failed to get parser",
     )
 
@@ -277,7 +302,10 @@ def fetch_parser_candidates(
     data = chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"logTypes/{log_type}/parsers:fetchParserCandidates",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parsers:fetchParserCandidates",
+            log_type=log_type,
+        ),
         params={"parserAction": parser_action},
         error_message="Failed to fetch parser candidates",
     )
@@ -325,7 +353,7 @@ def list_parsers(
 
     return chronicle_paginated_request(
         client,
-        path=f"logTypes/{log_type}/parsers",
+        path=expand_endpoint("logTypes/{log_type}/parsers", log_type=log_type),
         items_key="parsers",
         page_size=page_size,
         page_token=page_token,
@@ -450,7 +478,9 @@ def run_parser(
     result = chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}:runParser",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}:runParser", log_type=log_type
+        ),
         json=body,
         error_message=f"Failed to evaluate parser for log type '{log_type}'",
     )
@@ -561,7 +591,11 @@ def trigger_github_checks(
             # parser_id remains "-"
 
     # Construct the endpoint_path using the derived parser_id
-    endpoint_path = f"logTypes/{log_type}/parsers/{parser_id}:runAnalysis"
+    endpoint_path = expand_endpoint(
+        "logTypes/{log_type}/parsers/{parser_id}:runAnalysis",
+        log_type=log_type,
+        parser_id=parser_id,
+    )
 
     payload = {
         "report_type": "GITHUB_PARSER_VALIDATION",
@@ -610,8 +644,11 @@ def get_analysis_report(
     if not isinstance(timeout, int) or timeout < 0:
         raise SecOpsError("timeout must be a non-negative integer")
 
-    endpoint_path = (
-        f"logTypes/{log_type}/parsers/{parser_id}/analysisReports/{report_id}"
+    endpoint_path = expand_endpoint(
+        "logTypes/{log_type}/parsers/{parser_id}/analysisReports/{report_id}",
+        log_type=log_type,
+        parser_id=parser_id,
+        report_id=report_id,
     )
 
     return chronicle_request(

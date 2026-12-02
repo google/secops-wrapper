@@ -35,9 +35,35 @@ def format_resource_id(resource_id: str) -> str:
     Returns:
         The extracted ID from the resource string,
             or the original string if it doesn't match the expected format.
+    Raises:
+        ValueError: If resource_id contains path traversal, query/fragment
+            delimiters, percent-encoding, or control characters.
     """
+    if not isinstance(resource_id, str):
+        raise ValueError("Invalid resource_id: must be a string.")
+    if resource_id == "":
+        return ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in resource_id):
+        raise ValueError(
+            "Invalid resource_id: control characters are not allowed."
+        )
+    if any(ch in resource_id for ch in ("?", "#", "\\", "%")):
+        raise ValueError(
+            f"Invalid resource_id {resource_id!r}: contains unsafe characters."
+        )
+    if resource_id.startswith("/") or resource_id.endswith("/"):
+        raise ValueError(
+            f"Invalid resource_id {resource_id!r}: leading/trailing '/' "
+            "not allowed."
+        )
+    parts = resource_id.split("/")
+    for part in parts:
+        if not part or part in (".", "..") or ".." in part:
+            raise ValueError(
+                f"Invalid resource_id {resource_id!r}: invalid path segment."
+            )
     if resource_id.startswith("projects/"):
-        return resource_id.split("/")[-1]
+        return parts[-1]
     return resource_id
 
 

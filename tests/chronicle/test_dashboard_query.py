@@ -38,8 +38,6 @@ def chronicle_client() -> ChronicleClient:
         client = ChronicleClient(
             customer_id="test-customer", project_id="test-project"
         )
-        client.base_url = "https://testapi.com"
-        client.instance_id = "test-project/locations/test-location"
         return client
 
 

@@ -33,6 +33,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.chronicle.utils.format_utils import (
     format_resource_id,
     parse_json_list,
@@ -273,7 +274,9 @@ def get_dashboard(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"nativeDashboards/{dashboard_id}",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}", dashboard_id=dashboard_id
+        ),
         api_version=api_version,
         params=params,
         error_message=f"Failed to get dashboard with ID {dashboard_id}",
@@ -345,7 +348,9 @@ def update_dashboard(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"nativeDashboards/{dashboard_id}",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}", dashboard_id=dashboard_id
+        ),
         api_version=api_version,
         json=payload,
         params={"updateMask": ",".join(update_mask)},
@@ -376,7 +381,9 @@ def delete_dashboard(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"nativeDashboards/{dashboard_id}",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}", dashboard_id=dashboard_id
+        ),
         api_version=api_version,
         error_message=f"Failed to delete dashboard with ID {dashboard_id}",
     )
@@ -423,7 +430,10 @@ def duplicate_dashboard(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"nativeDashboards/{dashboard_id}:duplicate",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}:duplicate",
+            dashboard_id=dashboard_id,
+        ),
         api_version=api_version,
         json=payload,
         error_message=f"Failed to duplicate dashboard with ID {dashboard_id}",
@@ -527,7 +537,10 @@ def add_chart(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"nativeDashboards/{dashboard_id}:addChart",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}:addChart",
+            dashboard_id=dashboard_id,
+        ),
         api_version=api_version,
         json=payload,
         error_message=(
@@ -558,7 +571,9 @@ def get_chart(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"dashboardCharts/{chart_id}",
+        endpoint_path=expand_endpoint(
+            "dashboardCharts/{chart_id}", chart_id=chart_id
+        ),
         api_version=api_version,
         error_message=f"Failed to get chart with ID {chart_id}",
     )
@@ -592,7 +607,10 @@ def remove_chart(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"nativeDashboards/{dashboard_id}:removeChart",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}:removeChart",
+            dashboard_id=dashboard_id,
+        ),
         api_version=api_version,
         json={"dashboardChart": chart_id},
         error_message=(
@@ -684,7 +702,10 @@ def edit_chart(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"nativeDashboards/{dashboard_id}:editChart",
+        endpoint_path=expand_endpoint(
+            "nativeDashboards/{dashboard_id}:editChart",
+            dashboard_id=dashboard_id,
+        ),
         api_version=api_version,
         json=payload,
         error_message=(

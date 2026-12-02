@@ -22,6 +22,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 if TYPE_CHECKING:
     from secops.chronicle.client import ChronicleClient
@@ -62,7 +63,9 @@ def create_retrohunt(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"rules/{rule_id}/retrohunts",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}/retrohunts", allow_at=True, rule_id=rule_id
+        ),
         json=body,
         api_version=api_version,
         error_message="Failed to create retrohunt",
@@ -93,7 +96,12 @@ def get_retrohunt(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"rules/{rule_id}/retrohunts/{operation_id}",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}/retrohunts/{operation_id}",
+            allow_at=True,
+            rule_id=rule_id,
+            operation_id=operation_id,
+        ),
         api_version=api_version,
         error_message="Failed to get retrohunt",
     )
@@ -127,7 +135,9 @@ def list_retrohunts(
     return chronicle_paginated_request(
         client,
         api_version=api_version,
-        path=f"rules/{rule_id}/retrohunts",
+        path=expand_endpoint(
+            "rules/{rule_id}/retrohunts", allow_at=True, rule_id=rule_id
+        ),
         items_key="retrohunts",
         page_size=page_size,
         page_token=page_token,

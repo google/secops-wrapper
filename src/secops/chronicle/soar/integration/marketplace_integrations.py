@@ -25,6 +25,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 if TYPE_CHECKING:
     from secops.chronicle.client import ChronicleClient
@@ -99,8 +100,9 @@ def get_marketplace_integration(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            "marketplaceIntegrations/" f"{format_resource_id(integration_name)}"
+        endpoint_path=expand_endpoint(
+            "marketplaceIntegrations/{integration_name}",
+            integration_name=format_resource_id(integration_name),
         ),
         api_version=api_version,
     )
@@ -128,9 +130,9 @@ def get_marketplace_integration_diff(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            "marketplaceIntegrations/"
-            f"{format_resource_id(integration_name)}:fetchCommercialDiff"
+        endpoint_path=expand_endpoint(
+            "marketplaceIntegrations/{integration_name}:fetchCommercialDiff",
+            integration_name=format_resource_id(integration_name),
         ),
         api_version=api_version,
     )
@@ -179,9 +181,9 @@ def install_marketplace_integration(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            "marketplaceIntegrations/"
-            f"{format_resource_id(integration_name)}:install"
+        endpoint_path=expand_endpoint(
+            "marketplaceIntegrations/{integration_name}:install",
+            integration_name=format_resource_id(integration_name),
         ),
         json=field_map,
         api_version=api_version,
@@ -209,9 +211,9 @@ def uninstall_marketplace_integration(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            "marketplaceIntegrations/"
-            f"{format_resource_id(integration_name)}:uninstall"
+        endpoint_path=expand_endpoint(
+            "marketplaceIntegrations/{integration_name}:uninstall",
+            integration_name=format_resource_id(integration_name),
         ),
         api_version=api_version,
     )

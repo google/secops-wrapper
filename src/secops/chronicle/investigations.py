@@ -25,6 +25,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 def fetch_associated_investigations(
@@ -116,7 +117,9 @@ def get_investigation(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"investigations/{inv_id}",
+        endpoint_path=expand_endpoint(
+            "investigations/{inv_id}", inv_id=inv_id
+        ),
         api_version=APIVersion.V1ALPHA,
         error_message="Failed to get investigation",
     )

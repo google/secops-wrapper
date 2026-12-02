@@ -21,6 +21,7 @@ import re
 from typing import Any
 
 from secops.chronicle.utils.request_utils import chronicle_request
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import APIError
 
 
@@ -432,8 +433,9 @@ def query_gemini(
         response_data = chronicle_request(
             client,
             method="POST",
-            endpoint_path=(
-                f"users/me/conversations/{conversation_id}/messages"
+            endpoint_path=expand_endpoint(
+                "users/me/conversations/{conversation_id}/messages",
+                conversation_id=conversation_id,
             ),
             json=payload,
             error_message="Failed to query Gemini",

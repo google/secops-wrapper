@@ -358,6 +358,15 @@ from secops.chronicle.parser import (
     get_analysis_report as _get_analysis_report,
     trigger_github_checks as _trigger_github_checks,
 )
+from secops.chronicle.utils.url_utils import (
+    build_instance_id,
+    get_allowed_hosts,
+    get_domain_for_region,
+    pin_session_hosts,
+    validate_customer_id,
+    validate_project_id,
+    validate_region,
+)
 from secops.exceptions import SecOpsError
 from secops.chronicle.soar import SOARService
 
@@ -378,12 +387,6 @@ class ValueType(Enum):
     EMAIL = "EMAIL"
     USERNAME = "USERNAME"
 
-# Chronicle region identifiers become the leading DNS label of the API host
-# (e.g. "us" -> "us-chronicle.googleapis.com"). Restrict them to a single
-# lowercase DNS label so a crafted value cannot redirect AuthorizedSession
-# requests (and the caller's OAuth bearer token) to an attacker-controlled
-# host.
-_REGION_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 class BaseUrl(str):
     """Chronicle base url generation based on version and region.
@@ -410,18 +413,11 @@ class BaseUrl(str):
 
         Returns:
             str: Domain name for the region
+
+        Raises:
+            ValueError: If region is not a valid lowercase region identifier.
         """
-        if region == "dev":
-            return "autopush-chronicle.sandbox.googleapis.com"
-        elif region == "staging":
-            return "staging-chronicle.sandbox.googleapis.com"
-        elif not isinstance(region, str) or not _REGION_RE.fullmatch(region):
-            raise ValueError(
-                f"Invalid Chronicle region {region!r}: expected a lowercase "
-                "region identifier such as 'us', 'eu', or 'asia-southeast1'."
-            )
-        else:
-            return f"{region}-chronicle.googleapis.com"
+        return get_domain_for_region(region)
 
     def __call__(
         self, version: APIVersion = None, allowed: list[APIVersion] = None
@@ -530,6 +526,10 @@ class ChronicleClient:
                 If set to false, retry will be disabled.
             default_api_version: Default API version to use for requests.
         """
+        validate_project_id(project_id)
+        validate_customer_id(customer_id)
+        validate_region(region)
+
         self.project_id = project_id
         self.customer_id = customer_id
         self.region = region
@@ -538,21 +538,11 @@ class ChronicleClient:
         self._cached_default_forwarder_id: str | None = None
         self.soar = SOARService(self)
 
-        # Format the instance ID to match the expected format
-        if region in ["dev", "staging"]:
-            # Dev and staging use 'us' as the location
-            self.instance_id = (
-                f"projects/{project_id}/locations/us/instances/{customer_id}"
-            )
-        else:
-            # Standard production regions use the normal format
-            self.instance_id = (
-                f"projects/{project_id}/locations/{region}/"
-                f"instances/{customer_id}"
-            )
+        self.instance_id = build_instance_id(project_id, region, customer_id)
 
         # Set up base URLs using BaseUrl for all regions
         self.base_url = BaseUrl(self.default_api_version, self.region)
+        self._allowed_hosts = frozenset(get_allowed_hosts(self.region))
 
         # Create a session with authentication
         if session:
@@ -570,6 +560,8 @@ class ChronicleClient:
                 )
 
             self._session = auth.session
+
+        pin_session_hosts(self._session, self.region)
 
         # Ensure custom user agent is set
         if hasattr(self._session, "headers"):

@@ -20,6 +20,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from secops.chronicle.utils.url_utils import build_request_url
 from secops.exceptions import APIError
 
 
@@ -98,7 +99,7 @@ def get_alerts(
     Raises:
         APIError: If the API request fails or times out
     """
-    url = f"{client.base_url}/{client.instance_id}/legacy:legacyFetchAlertsView"
+    url = build_request_url(client, "legacy:legacyFetchAlertsView")
 
     # Build the request parameters
     # Ensure timezone awareness and convert to UTC

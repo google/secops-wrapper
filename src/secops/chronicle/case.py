@@ -30,6 +30,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 def get_cases(
@@ -366,7 +367,9 @@ def get_case(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"cases/{endpoint_path}",
+        endpoint_path=expand_endpoint(
+            "cases/{case_id}", case_id=endpoint_path
+        ),
         api_version=APIVersion.V1BETA,
         params=params or None,
         error_message="Failed to get case",
@@ -500,7 +503,7 @@ def patch_case(
             except ValueError as ve:
                 valid_values = ", ".join([p.name for p in CasePriority])
                 raise ValueError(
-                    f"Invalid priority '{case_data['priority']}'. "
+                    f"Invalid priority '{case_priority}'. "
                     f"Valid values: {valid_values}"
                 ) from ve
 
@@ -513,7 +516,9 @@ def patch_case(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"cases/{endpoint_path}",
+        endpoint_path=expand_endpoint(
+            "cases/{case_id}", case_id=endpoint_path
+        ),
         api_version=APIVersion.V1BETA,
         json=case_data,
         params=params or None,
