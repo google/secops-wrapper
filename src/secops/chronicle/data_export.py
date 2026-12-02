@@ -18,6 +18,7 @@ This module provides functions to interact with the Chronicle Data Export API,
 allowing users to export Chronicle data to Google Cloud Storage buckets.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -28,6 +29,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
 )
 
+_REGION_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 @dataclass
 class AvailableLogType:
@@ -56,6 +58,15 @@ def _get_base_url(client) -> str:
         The base URL for the Chronicle Data Export API
     """
     if client.region not in ["dev", "staging"]:
+        if (
+            not isinstance(client.region, str)
+            or not _REGION_RE.fullmatch(client.region)
+        ):
+            raise ValueError(
+                f"Invalid Chronicle region {client.region!r}: expected a "
+                "lowercase region identifier such as 'us', 'eu', or "
+                "'asia-southeast1'."
+            )
         return f"https://chronicle.{client.region}.rep.googleapis.com/v1alpha"
     return client.base_url
 
