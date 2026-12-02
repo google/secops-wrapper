@@ -42,6 +42,10 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_request_bytes,
 )
+from secops.chronicle.utils.url_utils import (
+    expand_endpoint,
+    extract_resource_id,
+)
 
 CUSTOMER_UUID = "a1b2c3d4-e5f6-4321-abcd-ef1234567890"
 PROJECT_ID = "secops-project-123"
@@ -95,14 +99,15 @@ class TestSessionHostPinning:
     """Verify AuthorizedSession removes catch-all adapters and pins hosts."""
 
     def test_authorized_session_mounts_only_region_hosts(self) -> None:
-        creds = Mock()
-        session = AuthorizedSession(creds)
-        client = ChronicleClient(
-            customer_id=CUSTOMER_UUID,
-            project_id=PROJECT_ID,
-            region="us",
-            session=session,
-        )
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="us",
+            )
 
         assert set(client.session.adapters.keys()) == {
             "https://us-chronicle.googleapis.com/",
@@ -112,16 +117,67 @@ class TestSessionHostPinning:
         assert "https://" in client.session._auth_request_session.adapters
 
     def test_sandbox_session_mounts_only_sandbox_host(self) -> None:
-        session = AuthorizedSession(Mock())
-        client = ChronicleClient(
-            customer_id=CUSTOMER_UUID,
-            project_id=PROJECT_ID,
-            region="staging",
-            session=session,
-        )
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="staging",
+            )
         assert list(client.session.adapters.keys()) == [
             "https://staging-chronicle.sandbox.googleapis.com/",
         ]
+
+    def test_multi_region_secops_client_keeps_independent_pinned_sessions(
+        self,
+    ) -> None:
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            sdk = SecOpsClient()
+            us_client = sdk.chronicle(
+                customer_id=CUSTOMER_UUID, project_id=PROJECT_ID, region="us"
+            )
+            eu_client = sdk.chronicle(
+                customer_id=CUSTOMER_UUID, project_id=PROJECT_ID, region="eu"
+            )
+            # Accessing sdk.auth.session must not re-mount catch-all adapters
+            # onto either regional ChronicleClient session.
+            _ = sdk.auth.session
+
+        assert us_client.session is not eu_client.session
+        assert us_client.session.get_adapter(
+            "https://us-chronicle.googleapis.com/v1alpha/rules"
+        )
+        assert eu_client.session.get_adapter(
+            "https://eu-chronicle.googleapis.com/v1alpha/rules"
+        )
+        with pytest.raises(requests.exceptions.InvalidSchema):
+            us_client.session.get_adapter(
+                "https://eu-chronicle.googleapis.com/v1alpha/rules"
+            )
+        with pytest.raises(requests.exceptions.InvalidSchema):
+            eu_client.session.get_adapter(
+                "https://us-chronicle.googleapis.com/v1alpha/rules"
+            )
+
+    def test_caller_supplied_session_is_not_mutated(self) -> None:
+        custom_session = AuthorizedSession(Mock())
+        client = ChronicleClient(
+            customer_id=CUSTOMER_UUID,
+            project_id=PROJECT_ID,
+            region="us",
+            session=custom_session,
+        )
+        # Caller's session keeps its default adapters for other APIs.
+        assert "https://" in custom_session.adapters
+        # SDK request boundary still enforces allowed hosts.
+        client.base_url = "https://attacker.example/v1alpha"
+        with pytest.raises(ValueError, match="untrusted host"):
+            chronicle_request(client, method="GET", endpoint_path="rules")
 
     @pytest.mark.parametrize(
         "untrusted_url",
@@ -139,24 +195,28 @@ class TestSessionHostPinning:
     def test_pinned_session_blocks_untrusted_urls_before_network(
         self, untrusted_url: str
     ) -> None:
-        session = AuthorizedSession(Mock())
-        client = ChronicleClient(
-            customer_id=CUSTOMER_UUID,
-            project_id=PROJECT_ID,
-            region="us",
-            session=session,
-        )
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="us",
+            )
         with pytest.raises(requests.exceptions.InvalidSchema):
             client.session.get_adapter(untrusted_url)
 
     def test_pinned_session_allows_expected_chronicle_and_rep_urls(self) -> None:
-        session = AuthorizedSession(Mock())
-        client = ChronicleClient(
-            customer_id=CUSTOMER_UUID,
-            project_id=PROJECT_ID,
-            region="europe-west2",
-            session=session,
-        )
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=Mock(),
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="europe-west2",
+            )
         assert client.session.get_adapter(
             "https://europe-west2-chronicle.googleapis.com/v1alpha/rules"
         )
@@ -382,14 +442,39 @@ class TestStructuralPathInjectionPrevention:
         last_url = chronicle_client.session.request.call_args.kwargs["url"]
         assert last_url.endswith("/integrations/My%20Integration")
 
-        # Full AIP feed resource name extracts terminal feed ID.
-        feeds.get_feed(
-            chronicle_client,
-            f"projects/{PROJECT_ID}/locations/us/instances/"
-            f"{CUSTOMER_UUID}/feeds/feed-123",
+        # Full AIP feed resource name extracts terminal feed ID (including
+        # domain-scoped GCP projects such as google.com:my-secops-proj).
+        for project in (PROJECT_ID, "google.com:my-secops-proj"):
+            feeds.get_feed(
+                chronicle_client,
+                f"projects/{project}/locations/us/instances/"
+                f"{CUSTOMER_UUID}/feeds/feed-123",
+            )
+            last_url = chronicle_client.session.request.call_args.kwargs["url"]
+            assert last_url.endswith("/feeds/feed-123")
+            assert (
+                log_ingest.extract_forwarder_id(
+                    f"projects/{project}/locations/us/instances/"
+                    f"{CUSTOMER_UUID}/forwarders/fwd-123"
+                )
+                == "fwd-123"
+            )
+
+    def test_expand_endpoint_rejects_mismatched_template_variables(
+        self,
+    ) -> None:
+        with pytest.raises(ValueError, match="variable mismatch"):
+            expand_endpoint("rules/{rule_id}:cancel", wrong_name="ru_1")
+        with pytest.raises(ValueError, match="variable mismatch"):
+            expand_endpoint("rules/{rule_id}", rule_id="ru_1", extra="foo")
+        assert (
+            extract_resource_id(
+                f"projects/google.com:my-proj/locations/us/instances/"
+                f"{CUSTOMER_UUID}/feeds/f1",
+                collection="feeds",
+            )
+            == "f1"
         )
-        last_url = chronicle_client.session.request.call_args.kwargs["url"]
-        assert last_url.endswith("/feeds/feed-123")
 
 
 class TestTransportUrlDefenseInDepth:

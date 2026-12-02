@@ -226,6 +226,20 @@ class SecOpsAuth:
                 f"Failed to get credentials: {str(e)}"
             ) from e
 
+    def create_session(self):
+        """Create a new authorized session with configured retry behavior.
+
+        Returns:
+            A new AuthorizedSession instance bound to these credentials.
+        """
+        session = google.auth.transport.requests.AuthorizedSession(
+            self.credentials
+        )
+        session.headers["User-Agent"] = "secops-wrapper-sdk"
+        if self.retry_config is not False:
+            self._configure_retry(session)
+        return session
+
     @property
     def session(self):
         """Get an authorized session with retry mechanism using the credentials.
@@ -234,20 +248,12 @@ class SecOpsAuth:
             Authorized session for API requests
         """
         if self._session is None:
-            self._session = google.auth.transport.requests.AuthorizedSession(
-                self.credentials
-            )
-            # Set custom user agent
-            self._session.headers["User-Agent"] = "secops-wrapper-sdk"
-
-        # Configure retry mechanism unless set false.
-        if self.retry_config is not False and self._session:
-            self._configure_retry()
-
+            self._session = self.create_session()
         return self._session
 
-    def _configure_retry(self):
-        """Configure retry mechanism for the session."""
+    def _configure_retry(self, session=None):
+        """Configure retry mechanism for a session."""
+        target_session = session if session is not None else self._session
 
         # The default configuration
         config = DEFAULT_RETRY_CONFIG
@@ -273,5 +279,5 @@ class SecOpsAuth:
         adapter = HTTPAdapter(max_retries=retry_strategy)
 
         # Mount adapter to session for both http and https
-        self._session.mount("http://", adapter)
-        self._session.mount("https://", adapter)
+        target_session.mount("http://", adapter)
+        target_session.mount("https://", adapter)

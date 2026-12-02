@@ -80,12 +80,18 @@ def get_domain_for_region(region: str) -> str:
     return f"{region}-chronicle.googleapis.com"
 
 
+def get_rep_domain_for_region(region: str) -> str:
+    """Return the validated regional endpoint (REP) hostname for a region."""
+    validate_region(region)
+    return f"chronicle.{region}.rep.googleapis.com"
+
+
 def get_allowed_hosts(region: str) -> tuple[str, ...]:
     """Return all trusted HTTPS hostnames for a validated Chronicle region."""
     primary = get_domain_for_region(region)
     if region in ("dev", "staging"):
         return (primary,)
-    return (primary, f"chronicle.{region}.rep.googleapis.com")
+    return (primary, get_rep_domain_for_region(region))
 
 
 def pin_session_hosts(session: Any, region: str) -> None:
@@ -206,6 +212,13 @@ def expand_endpoint(
     revision IDs such as ``ru_<uuid>@v_<sec>_<nsec>`` or ``ru_<uuid>@-``),
     literal ``@`` characters are preserved as valid RFC 3986 path ``pchar``s.
     """
+    expected_vars = set(uritemplate.variables(template))
+    provided_vars = set(params)
+    if provided_vars != expected_vars:
+        raise ValueError(
+            f"URI template variable mismatch for {template!r}: "
+            f"expected {sorted(expected_vars)}, got {sorted(provided_vars)}."
+        )
     validated: dict[str, str] = {}
     for key, val in params.items():
         validated[key] = validate_path_segment(
@@ -245,9 +258,14 @@ def extract_resource_id(
                 f"resource pattern {tmpl!r}."
             )
         segments = value.split("/")
-        for seg in segments:
-            validate_path_segment(seg, field_name=field_name, allow_at=allow_at)
-        return segments[-1]
+        # Segment layout: projects/{p}/locations/{l}/instances/{i}/{col}/{id}
+        validate_project_id(segments[1])
+        validate_region(segments[3])
+        validate_customer_id(segments[5])
+        validate_path_segment(segments[6], field_name="collection")
+        return validate_path_segment(
+            segments[7], field_name=field_name, allow_at=allow_at
+        )
     return validate_path_segment(
         value, field_name=field_name, allow_at=allow_at
     )

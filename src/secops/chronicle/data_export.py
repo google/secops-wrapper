@@ -27,7 +27,10 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
-from secops.chronicle.utils.url_utils import expand_endpoint, validate_region
+from secops.chronicle.utils.url_utils import (
+    expand_endpoint,
+    get_rep_domain_for_region,
+)
 
 
 @dataclass
@@ -57,8 +60,8 @@ def _get_base_url(client) -> str:
         The base URL for the Chronicle Data Export API
     """
     if client.region not in ["dev", "staging"]:
-        validate_region(client.region)
-        return f"https://chronicle.{client.region}.rep.googleapis.com/v1alpha"
+        rep_host = get_rep_domain_for_region(client.region)
+        return f"https://{rep_host}/v1alpha"
     return client.base_url
 
 
