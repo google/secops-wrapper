@@ -45,6 +45,7 @@ from secops.chronicle.utils.request_utils import (
 from secops.chronicle.utils.url_utils import (
     expand_endpoint,
     extract_resource_id,
+    validate_request_url,
 )
 
 CUSTOMER_UUID = "a1b2c3d4-e5f6-4321-abcd-ef1234567890"
@@ -224,6 +225,49 @@ class TestSessionHostPinning:
             "https://chronicle.europe-west2.rep.googleapis.com/v1alpha/dataExports"
         )
 
+    def test_pinned_session_blocks_cross_host_http_redirect(self) -> None:
+        creds = Mock()
+        creds.valid = True
+        creds.before_request.side_effect = (
+            lambda req, method, url, headers: headers.update(
+                {"Authorization": "Bearer secret-token"}
+            )
+        )
+        with patch(
+            "secops.auth.SecOpsAuth._get_credentials",
+            return_value=creds,
+        ):
+            client = ChronicleClient(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="us",
+            )
+
+        us_adapter = client.session.get_adapter(
+            "https://us-chronicle.googleapis.com/v1alpha/rules"
+        )
+        seen_urls: list[str] = []
+
+        def _fake_send(request, **_kwargs):
+            seen_urls.append(request.url)
+            resp = requests.Response()
+            resp.status_code = 302
+            resp.url = request.url
+            resp.request = request
+            resp.headers["Location"] = "https://evil.example/steal"
+            resp._content = b""
+            return resp
+
+        with patch.object(us_adapter, "send", side_effect=_fake_send):
+            with pytest.raises(requests.exceptions.InvalidSchema):
+                client.session.get(
+                    "https://us-chronicle.googleapis.com/v1alpha/rules"
+                )
+
+        assert seen_urls == [
+            "https://us-chronicle.googleapis.com/v1alpha/rules"
+        ]
+
 
 class TestRegionProjectCustomerValidation:
     """Verify SSRF and identifier validation at client init and data_export."""
@@ -305,6 +349,13 @@ class TestRegionProjectCustomerValidation:
             chronicle_request(
                 chronicle_client, method="GET", endpoint_path="rules"
             )
+        with pytest.raises(ValueError, match="untrusted host"):
+            chronicle_request(
+                chronicle_client,
+                method="GET",
+                endpoint_path="rules",
+                api_version=APIVersion.V1,
+            )
         now = datetime.now(timezone.utc)
         with pytest.raises(ValueError, match="untrusted host"):
             alert.get_alerts(
@@ -331,6 +382,13 @@ class TestRegionProjectCustomerValidation:
             "proj#frag",
             "proj%2f",
             "proj\r\n",
+            "a:b:c:d",
+            "foo.:-bar",
+            "nodot:my-proj",
+            "bad..domain.com:my-proj",
+            ".google.com:my-proj",
+            "-bad.com:my-proj",
+            f"{'a' * 50}.{'b' * 50}.{'c' * 50}.{'d' * 50}.{'e' * 50}.com:my-proj",
         ],
     )
     def test_invalid_project_id_rejected(self, bad_project: str) -> None:
@@ -345,7 +403,13 @@ class TestRegionProjectCustomerValidation:
 
     @pytest.mark.parametrize(
         "good_project",
-        ["ab", "my-project-123", "123456789012", "google.com:my-secops-proj"],
+        [
+            "ab",
+            "my-project-123",
+            "123456789012",
+            "google.com:my-secops-proj",
+            "internal.security.operations.example.com:my-chronicle-prod-12345",
+        ],
     )
     def test_valid_project_id_accepted(self, good_project: str) -> None:
         with patch("secops.auth.SecOpsAuth") as mock_auth:
@@ -496,6 +560,15 @@ class TestTransportUrlDefenseInDepth:
             "rules/ru_1%2fdeployment",
             "rules/ru_1%252fother",
             "rules/ru_1%3fadmin=1",
+            "rules/ru_1%3aenable",
+            "rules/ru_1%3Aenable",
+            "rules/ru_1:foo%3abar",
+            "rules/ru_1;matrix=1",
+            "rules/ru_1%3bmatrix=1",
+            "rules/ru_1 foo",
+            "rules/ru_1\x85evil",
+            "rules/ru_1\u2028evil",
+            "rules/ru_1\u2029evil",
             "rules\\..\\watchlists",
             "rules/ru_1\x00",
             "rules/ru_1\r\nX-Injected: 1",
@@ -513,6 +586,38 @@ class TestTransportUrlDefenseInDepth:
                 chronicle_client, method="GET", endpoint_path=bad_endpoint
             )
         chronicle_client.session.request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "",
+            "http://us-chronicle.googleapis.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com:443/v1alpha/rules",
+            "https://us-chronicle.googleapis.com:8443/v1alpha/rules",
+            "https://user@us-chronicle.googleapis.com/v1alpha/rules",
+            "https://us-chronicle.googleapis.com/v1alpha/rules\\bad",
+            "https://us-chronicle.googleapis.com/v1alpha/rules?x=1",
+            "https://us-chronicle.googleapis.com/v1alpha/rules#frag",
+            "https://us-chronicle.googleapis.com/v1alpha/rules/ru_1 foo",
+        ],
+    )
+    def test_validate_request_url_rejects_port_scheme_userinfo_and_smuggling(
+        self, bad_url: str
+    ) -> None:
+        allowed = frozenset({"us-chronicle.googleapis.com"})
+        with pytest.raises(ValueError):
+            validate_request_url(bad_url, allowed_hosts=allowed)
+
+    def test_validate_request_url_allows_literal_colons_in_domain_and_action(
+        self,
+    ) -> None:
+        allowed = frozenset({"us-chronicle.googleapis.com"})
+        valid_url = (
+            "https://us-chronicle.googleapis.com/v1alpha/"
+            "projects/google.com:my-proj/locations/us/"
+            f"instances/{CUSTOMER_UUID}/dataExports/exp1:cancel"
+        )
+        assert validate_request_url(valid_url, allowed_hosts=allowed) == valid_url
 
     @pytest.mark.parametrize(
         "bad_instance",

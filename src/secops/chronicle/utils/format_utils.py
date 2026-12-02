@@ -43,7 +43,12 @@ def format_resource_id(resource_id: str) -> str:
         raise ValueError("Invalid resource_id: must be a string.")
     if resource_id == "":
         return ""
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in resource_id):
+    if any(
+        ord(ch) < 0x20
+        or 0x7F <= ord(ch) <= 0x9F
+        or ch in ("\u2028", "\u2029")
+        for ch in resource_id
+    ):
         raise ValueError(
             "Invalid resource_id: control characters are not allowed."
         )

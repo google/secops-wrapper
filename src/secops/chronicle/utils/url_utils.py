@@ -35,7 +35,8 @@ from google.api_core import path_template
 # Leading DNS label for "{region}-chronicle.googleapis.com".
 # Max 53 chars so "{region}-chronicle" stays within the 63-char RFC 1035 limit.
 _REGION_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,51}[a-z0-9])?$", re.ASCII)
-_PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.:-]{0,61}[a-z0-9]$", re.ASCII)
+_PROJECT_ID_PART_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$", re.ASCII)
+_DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.ASCII)
 _CUSTOMER_ID_RE = re.compile(r"^[A-Za-z0-9-]+$", re.ASCII)
 
 INSTANCE_PATH_TEMPLATE = (
@@ -47,7 +48,12 @@ _UNSAFE_URL_CHARS = frozenset("\\?#")
 
 
 def _has_control_chars(value: str) -> bool:
-    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+    return any(
+        ord(ch) < 0x20
+        or 0x7F <= ord(ch) <= 0x9F
+        or ch in ("\u2028", "\u2029")
+        for ch in value
+    )
 
 
 def validate_region(region: str) -> str:
@@ -124,15 +130,38 @@ def pin_session_hosts(session: Any, region: str) -> None:
 
 
 def validate_project_id(project_id: str) -> str:
-    """Validate a Google Cloud project ID or numeric project number."""
-    if (
-        not isinstance(project_id, str)
-        or not _PROJECT_ID_RE.fullmatch(project_id)
-        or ".." in project_id
-    ):
+    """Validate a GCP project ID, numeric project number, or domain:project."""
+    if not isinstance(project_id, str) or not project_id:
+        raise ValueError(
+            f"Invalid project_id {project_id!r}: expected a GCP project ID, "
+            "project number, or domain-scoped project ID."
+        )
+    if ":" in project_id:
+        parts = project_id.split(":")
+        if len(parts) != 2:
+            raise ValueError(
+                f"Invalid project_id {project_id!r}: domain-scoped project IDs "
+                "must have a single ':' separator."
+            )
+        domain, project_part = parts
+        labels = domain.split(".")
+        if (
+            not domain
+            or len(domain) > 253
+            or len(labels) < 2
+            or not all(_DNS_LABEL_RE.fullmatch(label) for label in labels)
+            or not _PROJECT_ID_PART_RE.fullmatch(project_part)
+        ):
+            raise ValueError(
+                f"Invalid project_id {project_id!r}: expected a valid "
+                "domain-scoped GCP project ID (<domain>:<project-id>)."
+            )
+        return project_id
+
+    if not _PROJECT_ID_PART_RE.fullmatch(project_id):
         raise ValueError(
             f"Invalid project_id {project_id!r}: expected 2-63 lowercase "
-            "alphanumeric, '.', ':', or '-' characters."
+            "alphanumeric or '-' characters."
         )
     return project_id
 
@@ -277,9 +306,14 @@ def validate_request_url(
     allowed_hosts: frozenset[str] | None = None,
 ) -> str:
     """Verify final assembled HTTPS request URL invariants via ``urlsplit``."""
-    if not isinstance(url, str) or not url or _has_control_chars(url):
+    if (
+        not isinstance(url, str)
+        or not url
+        or _has_control_chars(url)
+        or any(ch.isspace() for ch in url)
+    ):
         raise ValueError(
-            "Invalid request URL: empty or contains control chars."
+            "Invalid request URL: empty, whitespace, or control chars."
         )
     if "\\" in url:
         raise ValueError(
@@ -301,10 +335,7 @@ def validate_request_url(
             "URL path is not allowed."
         )
     if allowed_hosts is not None:
-        if (
-            parsed.port not in (None, 443)
-            or parsed.hostname not in allowed_hosts
-        ):
+        if parsed.port is not None or parsed.hostname not in allowed_hosts:
             raise ValueError(
                 f"Refusing authenticated request to untrusted host "
                 f"{parsed.hostname!r}."
@@ -330,6 +361,9 @@ def validate_request_url(
             or "?" in decoded
             or "#" in decoded
             or "%" in decoded
+            or ";" in segment
+            or ";" in decoded
+            or ":" in unquote(segment.replace(":", ""))
             or ".." in segment
             or ".." in decoded
             or _has_control_chars(decoded)
@@ -355,6 +389,7 @@ def build_request_url(
         )
     if (
         _has_control_chars(instance_id)
+        or any(ch.isspace() for ch in instance_id)
         or instance_id.startswith("/")
         or instance_id.endswith("/")
         or any(ch in _UNSAFE_URL_CHARS for ch in instance_id)
@@ -365,16 +400,17 @@ def build_request_url(
         raise ValueError("Invalid endpoint_path: must be a non-empty string.")
     if (
         _has_control_chars(endpoint_path)
+        or any(ch.isspace() for ch in endpoint_path)
         or endpoint_path.startswith("/")
         or endpoint_path.endswith("/")
         or any(ch in _UNSAFE_URL_CHARS for ch in endpoint_path)
     ):
         raise ValueError(f"Invalid endpoint_path {endpoint_path!r}.")
 
-    if api_version:
-        base_url = client.base_url(api_version)
-    elif callable(client.base_url):
-        base_url = client.base_url()
+    if callable(client.base_url):
+        base_url = (
+            client.base_url(api_version) if api_version else client.base_url()
+        )
     else:
         base_url = str(client.base_url)
 
