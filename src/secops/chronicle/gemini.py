@@ -419,6 +419,7 @@ def query_gemini(
         )
 
     endpoint_path: str | None = None
+    endpoint_validation_error: ValueError | None = None
     if conversation_id:
         endpoint_path = expand_endpoint(
             "users/me/conversations/{conversation_id}/messages",
@@ -429,10 +430,14 @@ def query_gemini(
         # Create a new conversation if one wasn't provided
         if not conversation_id:
             conversation_id = create_conversation(client)
-            endpoint_path = expand_endpoint(
-                "users/me/conversations/{conversation_id}/messages",
-                conversation_id=conversation_id,
-            )
+            try:
+                endpoint_path = expand_endpoint(
+                    "users/me/conversations/{conversation_id}/messages",
+                    conversation_id=conversation_id,
+                )
+            except ValueError as ve:
+                endpoint_validation_error = ve
+                raise
 
         payload = {
             "input": {
@@ -451,9 +456,9 @@ def query_gemini(
 
         return GeminiResponse.from_api_response(response_data)
 
-    except ValueError:
-        raise
     except Exception as e:
+        if e is endpoint_validation_error:
+            raise
         error_message = f"Failed to query Gemini: {str(e)}"
         error_response_body = ""
 

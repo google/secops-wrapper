@@ -15,6 +15,7 @@
 """Security unit tests for host-pinned Chronicle transport and URI templates."""
 
 from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -50,6 +51,7 @@ from secops.chronicle.utils.url_utils import (
     validate_path_segment,
     validate_request_url,
 )
+from secops.exceptions import APIError
 
 CUSTOMER_UUID = "a1b2c3d4-e5f6-4321-abcd-ef1234567890"
 PROJECT_ID = "secops-project-123"
@@ -519,7 +521,26 @@ class TestStructuralPathInjectionPrevention:
             gemini.query_gemini(
                 chronicle_client, "hello", conversation_id="../opt-in"
             )
+        with patch(
+            "secops.chronicle.gemini.create_conversation",
+            return_value="../opt-in",
+        ):
+            with pytest.raises(ValueError, match="conversation_id"):
+                gemini.query_gemini(chronicle_client, "hello")
         chronicle_client.session.request.assert_not_called()
+
+    def test_gemini_query_still_wraps_unrelated_value_error_as_api_error(
+        self, chronicle_client: ChronicleClient
+    ) -> None:
+        with patch.object(
+            gemini.GeminiResponse,
+            "from_api_response",
+            side_effect=json.JSONDecodeError("bad json", "x", 0),
+        ):
+            with pytest.raises(APIError, match="Failed to query Gemini"):
+                gemini.query_gemini(
+                    chronicle_client, "hello", conversation_id="conv-123"
+                )
 
     @pytest.mark.parametrize(
         "bad_segment",
