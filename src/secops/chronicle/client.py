@@ -24,7 +24,7 @@ from typing import Any, Literal, Union
 from google.auth.transport import requests as google_auth_requests
 
 from secops import auth as secops_auth
-from secops.auth import RetryConfig, SecOpsAuth as _SecOpsAuth
+from secops.auth import RetryConfig
 from secops.chronicle.alert import get_alerts as _get_alerts
 from secops.chronicle.case import execute_bulk_add_tag as _execute_bulk_add_tag
 from secops.chronicle.case import execute_bulk_assign as _execute_bulk_assign
@@ -362,7 +362,6 @@ from secops.chronicle.utils.url_utils import (
     build_instance_id,
     get_allowed_hosts,
     get_domain_for_region,
-    pin_session_hosts,
     validate_customer_id,
     validate_project_id,
     validate_region,
@@ -545,10 +544,7 @@ class ChronicleClient:
         self.base_url = BaseUrl(self.default_api_version, self.region)
         self._allowed_hosts = frozenset(get_allowed_hosts(self.region))
 
-        # Create a session with authentication. Caller-supplied sessions are
-        # left unmutated (requests are still guarded by build_request_url);
-        # SDK-owned sessions get an isolated AuthorizedSession pinned to the
-        # validated region's HTTPS hosts.
+        # Create a session with authentication
         if session:
             self._session = session
         else:
@@ -563,11 +559,7 @@ class ChronicleClient:
                     retry_config=retry_config,
                 )
 
-            if issubclass(type(auth), _SecOpsAuth):
-                self._session = auth.create_session()
-                pin_session_hosts(self._session, self.region)
-            else:
-                self._session = auth.session
+            self._session = auth.session
 
         # Ensure custom user agent is set
         if hasattr(self._session, "headers"):

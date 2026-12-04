@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Security unit tests for host-pinned Chronicle transport and URI templates."""
+"""Security unit tests for Chronicle URL validation and URI templates."""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -20,10 +20,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-import requests
 from google.auth.transport.requests import AuthorizedSession
 
-from secops.auth import LogRetry, RetryConfig
 from secops.client import SecOpsClient
 from secops.chronicle import (
     alert,
@@ -46,8 +44,10 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request_bytes,
 )
 from secops.chronicle.utils.url_utils import (
+    build_request_url,
     expand_endpoint,
     extract_resource_id,
+    get_allowed_hosts,
     validate_path_segment,
     validate_request_url,
 )
@@ -101,42 +101,37 @@ def _chronicle_client() -> ChronicleClient:
         )
 
 
-class TestSessionHostPinning:
-    """Verify AuthorizedSession removes catch-all adapters and pins hosts."""
+class TestSessionReuseAndHostAllowlist:
+    """Verify auth.session reuse with per-client region host allowlisting."""
 
-    def test_authorized_session_mounts_only_region_hosts(self) -> None:
+    def test_secops_client_reuses_auth_session_and_customizations(self) -> None:
         with patch(
             "secops.auth.SecOpsAuth._get_credentials",
             return_value=Mock(),
         ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="us",
+            sdk = SecOpsClient()
+            sdk.auth.session.headers["X-Custom-Header"] = "custom-val"
+            sdk.auth.session.proxies = {"https": "http://proxy.internal:8080"}
+            sdk.auth.session.verify = "/etc/ssl/custom-ca.pem"
+
+            us_client = sdk.chronicle(
+                customer_id=CUSTOMER_UUID, project_id=PROJECT_ID, region="us"
+            )
+            eu_client = sdk.chronicle(
+                customer_id=CUSTOMER_UUID, project_id=PROJECT_ID, region="eu"
             )
 
-        assert set(client.session.adapters.keys()) == {
-            "https://us-chronicle.googleapis.com/",
-            "https://chronicle.us.rep.googleapis.com/",
+        assert isinstance(us_client.session, AuthorizedSession)
+        assert us_client.session is sdk.auth.session
+        assert eu_client.session is sdk.auth.session
+        assert us_client.session.headers["X-Custom-Header"] == "custom-val"
+        assert us_client.session.proxies == {
+            "https": "http://proxy.internal:8080"
         }
-        # OAuth token-refresh session remains independent and intact.
-        assert "https://" in client.session._auth_request_session.adapters
+        assert us_client.session.verify == "/etc/ssl/custom-ca.pem"
+        assert "https://" in us_client.session.adapters
 
-    def test_sandbox_session_mounts_only_sandbox_host(self) -> None:
-        with patch(
-            "secops.auth.SecOpsAuth._get_credentials",
-            return_value=Mock(),
-        ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="staging",
-            )
-        assert list(client.session.adapters.keys()) == [
-            "https://staging-chronicle.sandbox.googleapis.com/",
-        ]
-
-    def test_multi_region_secops_client_keeps_independent_pinned_sessions(
+    def test_multi_region_clients_enforce_independent_host_allowlists(
         self,
     ) -> None:
         with patch(
@@ -150,25 +145,50 @@ class TestSessionHostPinning:
             eu_client = sdk.chronicle(
                 customer_id=CUSTOMER_UUID, project_id=PROJECT_ID, region="eu"
             )
-            # Accessing sdk.auth.session must not re-mount catch-all adapters
-            # onto either regional ChronicleClient session.
-            _ = sdk.auth.session
+            staging_client = sdk.chronicle(
+                customer_id=CUSTOMER_UUID,
+                project_id=PROJECT_ID,
+                region="staging",
+            )
 
-        assert us_client.session is not eu_client.session
-        assert us_client.session.get_adapter(
-            "https://us-chronicle.googleapis.com/v1alpha/rules"
+        assert build_request_url(us_client, "rules").startswith(
+            "https://us-chronicle.googleapis.com/v1alpha/"
         )
-        assert eu_client.session.get_adapter(
-            "https://eu-chronicle.googleapis.com/v1alpha/rules"
+        assert build_request_url(eu_client, "rules").startswith(
+            "https://eu-chronicle.googleapis.com/v1alpha/"
         )
-        with pytest.raises(requests.exceptions.InvalidSchema):
-            us_client.session.get_adapter(
-                "https://eu-chronicle.googleapis.com/v1alpha/rules"
+        assert build_request_url(staging_client, "rules").startswith(
+            "https://staging-chronicle.sandbox.googleapis.com/v1alpha/"
+        )
+        assert get_allowed_hosts("staging") == (
+            "staging-chronicle.sandbox.googleapis.com",
+        )
+
+        # REP host is allowed for the client's own region.
+        us_client.base_url = "https://chronicle.us.rep.googleapis.com/v1alpha"
+        assert build_request_url(us_client, "dataExports").startswith(
+            "https://chronicle.us.rep.googleapis.com/v1alpha/"
+        )
+
+        # Cross-region and untrusted hosts are rejected even though the
+        # underlying auth.session is shared.
+        with patch.object(sdk.auth.session, "request") as mock_request:
+            us_client.base_url = "https://eu-chronicle.googleapis.com/v1alpha"
+            with pytest.raises(ValueError, match="untrusted host"):
+                chronicle_request(us_client, method="GET", endpoint_path="rules")
+
+            eu_client.base_url = "https://us-chronicle.googleapis.com/v1alpha"
+            with pytest.raises(ValueError, match="untrusted host"):
+                chronicle_request(eu_client, method="GET", endpoint_path="rules")
+
+            staging_client.base_url = (
+                "https://chronicle.staging.rep.googleapis.com/v1alpha"
             )
-        with pytest.raises(requests.exceptions.InvalidSchema):
-            eu_client.session.get_adapter(
-                "https://us-chronicle.googleapis.com/v1alpha/rules"
-            )
+            with pytest.raises(ValueError, match="untrusted host"):
+                chronicle_request(
+                    staging_client, method="GET", endpoint_path="rules"
+                )
+            mock_request.assert_not_called()
 
     def test_caller_supplied_session_is_not_mutated(self) -> None:
         custom_session = AuthorizedSession(Mock())
@@ -178,7 +198,7 @@ class TestSessionHostPinning:
             region="us",
             session=custom_session,
         )
-        # Caller's session keeps its default adapters for other APIs.
+        assert client.session is custom_session
         assert "https://" in custom_session.adapters
         # SDK request boundary still enforces allowed hosts.
         client.base_url = "https://attacker.example/v1alpha"
@@ -198,110 +218,26 @@ class TestSessionHostPinning:
             "https://eu-chronicle.googleapis.com/v1alpha/rules",
         ],
     )
-    def test_pinned_session_blocks_untrusted_urls_before_network(
+    def test_host_allowlist_blocks_untrusted_urls(
         self, untrusted_url: str
     ) -> None:
-        with patch(
-            "secops.auth.SecOpsAuth._get_credentials",
-            return_value=Mock(),
-        ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="us",
-            )
-        with pytest.raises(requests.exceptions.InvalidSchema):
-            client.session.get_adapter(untrusted_url)
+        allowed = frozenset(get_allowed_hosts("us"))
+        with pytest.raises(ValueError):
+            validate_request_url(untrusted_url, allowed_hosts=allowed)
 
-    def test_pinned_session_allows_expected_chronicle_and_rep_urls(self) -> None:
-        with patch(
-            "secops.auth.SecOpsAuth._get_credentials",
-            return_value=Mock(),
-        ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="europe-west2",
-            )
-        assert client.session.get_adapter(
+    def test_host_allowlist_allows_expected_chronicle_and_rep_urls(
+        self,
+    ) -> None:
+        allowed = frozenset(get_allowed_hosts("europe-west2"))
+        primary = (
             "https://europe-west2-chronicle.googleapis.com/v1alpha/rules"
         )
-        assert client.session.get_adapter(
-            "https://chronicle.europe-west2.rep.googleapis.com/v1alpha/dataExports"
+        rep = (
+            "https://chronicle.europe-west2.rep.googleapis.com/"
+            "v1alpha/dataExports"
         )
-
-    def test_pinned_session_blocks_cross_host_http_redirect(self) -> None:
-        creds = Mock()
-        creds.valid = True
-        creds.before_request.side_effect = (
-            lambda req, method, url, headers: headers.update(
-                {"Authorization": "Bearer secret-token"}
-            )
-        )
-        with patch(
-            "secops.auth.SecOpsAuth._get_credentials",
-            return_value=creds,
-        ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="us",
-            )
-
-        us_adapter = client.session.get_adapter(
-            "https://us-chronicle.googleapis.com/v1alpha/rules"
-        )
-        seen_urls: list[str] = []
-
-        def _fake_send(request, **_kwargs):
-            seen_urls.append(request.url)
-            resp = requests.Response()
-            resp.status_code = 302
-            resp.url = request.url
-            resp.request = request
-            resp.headers["Location"] = "https://evil.example/steal"
-            resp._content = b""
-            return resp
-
-        with patch.object(us_adapter, "send", side_effect=_fake_send):
-            with pytest.raises(requests.exceptions.InvalidSchema):
-                client.session.get(
-                    "https://us-chronicle.googleapis.com/v1alpha/rules"
-                )
-
-        assert seen_urls == [
-            "https://us-chronicle.googleapis.com/v1alpha/rules"
-        ]
-
-    @pytest.mark.parametrize(
-        ("retry_config", "expected_total", "expect_log_retry"),
-        [
-            (False, 0, False),
-            ({"total": 2}, 2, True),
-            (RetryConfig(total=3), 3, True),
-        ],
-    )
-    def test_retry_config_variants_preserved_after_host_pinning(
-        self,
-        retry_config: RetryConfig | dict[str, int] | bool,
-        expected_total: int,
-        expect_log_retry: bool,
-    ) -> None:
-        with patch(
-            "secops.auth.SecOpsAuth._get_credentials",
-            return_value=Mock(),
-        ):
-            client = ChronicleClient(
-                customer_id=CUSTOMER_UUID,
-                project_id=PROJECT_ID,
-                region="us",
-                retry_config=retry_config,
-            )
-        adapter = client.session.get_adapter(
-            "https://us-chronicle.googleapis.com/v1alpha/rules"
-        )
-        assert adapter.max_retries.total == expected_total
-        assert isinstance(adapter.max_retries, LogRetry) is expect_log_retry
+        assert validate_request_url(primary, allowed_hosts=allowed) == primary
+        assert validate_request_url(rep, allowed_hosts=allowed) == rep
 
 
 class TestRegionProjectCustomerValidation:

@@ -12,14 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Framework-backed URL construction, host pinning, and path safety utilities.
+"""Framework-backed URL construction, host validation, and path safety.
 
 Uses standard Google Cloud and RFC 6570 primitives already in the dependency
 tree:
-- ``requests.Session.mount()`` for transport-level HTTPS host pinning
 - ``google.api_core.path_template`` for Google AIP resource-name validation
 - ``uritemplate`` (RFC 6570) for structural path-segment expansion
-- ``urllib.parse.urlsplit`` for final outbound URL verification
+- ``urllib.parse.urlsplit`` for final outbound URL and host verification
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-import requests
 import uritemplate
 from google.api_core import path_template
 
@@ -98,35 +96,6 @@ def get_allowed_hosts(region: str) -> tuple[str, ...]:
     if region in ("dev", "staging"):
         return (primary,)
     return (primary, get_rep_domain_for_region(region))
-
-
-def pin_session_hosts(session: Any, region: str) -> None:
-    """Pin a requests.Session to the trusted HTTPS hosts for ``region``.
-
-    Removes the default catch-all ``http://`` and ``https://`` adapters and
-    mounts the existing HTTPS adapter only on ``https://<host>/`` prefixes
-    for the validated Chronicle region. Any request (or HTTP redirect) to an
-    unlisted host, scheme, port, or ``@`` userinfo fails closed with
-    ``requests.exceptions.InvalidSchema`` before any socket opens.
-
-    Note: ``google.auth.transport.requests.AuthorizedSession`` performs OAuth
-    token refreshes on a separate internal ``_auth_request_session``, so
-    pinning the main session does not interfere with token refresh.
-    """
-    allowed_hosts = get_allowed_hosts(region)
-    if not isinstance(session, requests.Session):
-        return
-    adapters = getattr(session, "adapters", None)
-    if not isinstance(adapters, dict):
-        return
-    adapter = adapters.get("https://")
-    if adapter is None:
-        adapter = next(iter(adapters.values()), None)
-    if adapter is None:
-        adapter = requests.adapters.HTTPAdapter()
-    adapters.clear()
-    for host in allowed_hosts:
-        session.mount(f"https://{host}/", adapter)
 
 
 def validate_project_id(project_id: str) -> str:
