@@ -114,16 +114,28 @@ def add_chronicle_args(
 
 
 def add_time_range_args(
-    parser: argparse.ArgumentParser, required: bool = False
+    parser: argparse.ArgumentParser,
+    required: bool = False,
+    suppress_defaults: bool = False,
 ) -> None:
     """Add time range arguments to a parser.
 
     Args:
         parser: Parser to add arguments to.
         required: Whether a time range is required.
+        suppress_defaults: If True, set default values to argparse.SUPPRESS.
     """
     config = load_config()
-    time_window_default = None if required else config.get("time_window", 24)
+    if suppress_defaults:
+        start_default = argparse.SUPPRESS
+        end_default = argparse.SUPPRESS
+        time_window_default = argparse.SUPPRESS
+    else:
+        start_default = config.get("start_time")
+        end_default = config.get("end_time")
+        time_window_default = (
+            None if required else config.get("time_window", 24)
+        )
 
     group = parser.add_mutually_exclusive_group(required=required)
 
@@ -131,7 +143,7 @@ def add_time_range_args(
         "--start-time",
         "--start_time",
         dest="start_time",
-        default=config.get("start_time"),
+        default=start_default,
         help="Start time in ISO format "
         "(YYYY-MM-DDTHH:MM:SSZ). "
         "Must be used with --end-time",
@@ -149,7 +161,7 @@ def add_time_range_args(
         "--end-time",
         "--end_time",
         dest="end_time",
-        default=config.get("end_time"),
+        default=end_default,
         help="End time in ISO format "
         "(YYYY-MM-DDTHH:MM:SSZ). "
         "Used with --start-time",
