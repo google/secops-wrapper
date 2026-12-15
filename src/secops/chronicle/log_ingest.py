@@ -301,17 +301,38 @@ def split_xml_logs(log_content: str) -> list[str]:
     Returns:
         List of individual XML log entries
     """
-    # Pattern to find XML document boundaries
-    xml_pattern = re.compile(
-        r"(<\?xml[^>]*?>.*?</[\w\-]+>|<[\w\-]+[^>]*?>.*?</[\w\-]+>)", re.DOTALL
-    )
+    # Linear scan for XML document boundaries. A regex with lazy quantifiers
+    # under DOTALL backtracks quadratically on malformed input with many
+    # unclosed tags, so it is avoided here.
 
-    matches = list(xml_pattern.finditer(log_content))
     results = []
+    pos = 0
+    end = len(log_content)
+    while pos < end:
+        start = log_content.find("<", pos)
+        if start == -1 or start + 1 >= end:
+            break
+        next_char = log_content[start + 1]
+        is_prolog = log_content.startswith("?xml", start + 1)
+        if not (is_prolog or next_char.isalnum() or next_char in "_-"):
+            # Not an opening tag or XML prolog (e.g. `</`, `<!`); skip it.
+            pos = start + 1
+            continue
+        # End of the opening tag / prolog.
+        tag_end = log_content.find(">", start + 1)
+        if tag_end == -1:
+            break
+        # First closing tag after it.
+        close_start = log_content.find("</", tag_end + 1)
+        if close_start == -1:
+            break
+        close_end = log_content.find(">", close_start + 2)
+        if close_end == -1:
+            break
+        results.append(log_content[start : close_end + 1].strip())
+        pos = close_end + 1
 
-    if matches:
-        for match in matches:
-            results.append(match.group(0).strip())
+    if results:
         return results
 
     # If no XML was identified, fall back to line splitting
