@@ -21,6 +21,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 def list_watchlists(
@@ -74,7 +75,9 @@ def get_watchlist(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"watchlists/{watchlist_id}",
+        endpoint_path=expand_endpoint(
+            "watchlists/{watchlist_id}", watchlist_id=watchlist_id
+        ),
         api_version=APIVersion.V1,
     )
 
@@ -106,7 +109,9 @@ def delete_watchlist(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"watchlists/{watchlist_id}",
+        endpoint_path=expand_endpoint(
+            "watchlists/{watchlist_id}", watchlist_id=watchlist_id
+        ),
         api_version=APIVersion.V1,
         params=params,
     )
@@ -214,7 +219,9 @@ def update_watchlist(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"watchlists/{watchlist_id}",
+        endpoint_path=expand_endpoint(
+            "watchlists/{watchlist_id}", watchlist_id=watchlist_id
+        ),
         api_version=APIVersion.V1,
         params=params if params else None,
         json=body,

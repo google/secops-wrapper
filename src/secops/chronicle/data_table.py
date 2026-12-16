@@ -11,6 +11,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import APIError, SecOpsError
 
 # Use built-in StrEnum if Python 3.11+, otherwise create a compatible version
@@ -232,7 +233,9 @@ def _create_data_table_rows(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"dataTables/{name}/dataTableRows:bulkCreate",
+        endpoint_path=expand_endpoint(
+            "dataTables/{name}/dataTableRows:bulkCreate", name=name
+        ),
         json={"requests": [{"data_table_row": {"values": x}} for x in rows]},
         error_message=f"Failed to create data table rows for '{name}'",
     )
@@ -262,7 +265,7 @@ def delete_data_table(
         return chronicle_request(
             client,
             method="DELETE",
-            endpoint_path=f"dataTables/{name}",
+            endpoint_path=expand_endpoint("dataTables/{name}", name=name),
             params={"force": str(force).lower()},
             expected_status={200, 204},
             error_message=f"Failed to delete data table '{name}'",
@@ -317,7 +320,11 @@ def _delete_data_table_row(
         return chronicle_request(
             client,
             method="DELETE",
-            endpoint_path=f"dataTables/{table_id}/dataTableRows/{row_guid}",
+            endpoint_path=expand_endpoint(
+                "dataTables/{table_id}/dataTableRows/{row_guid}",
+                table_id=table_id,
+                row_guid=row_guid,
+            ),
             expected_status={200, 204},
             error_message=(
                 f"Failed to delete data table row '{row_guid}' "
@@ -350,7 +357,7 @@ def get_data_table(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"dataTables/{name}",
+        endpoint_path=expand_endpoint("dataTables/{name}", name=name),
         error_message=f"Failed to get data table '{name}'",
     )
 
@@ -425,7 +432,7 @@ def list_data_table_rows(
 
     return chronicle_paginated_request(
         client,
-        path=f"dataTables/{name}/dataTableRows",
+        path=expand_endpoint("dataTables/{name}/dataTableRows", name=name),
         items_key="dataTableRows",
         extra_params=extra_params or None,
         as_list=as_list,
@@ -481,7 +488,7 @@ def update_data_table(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"dataTables/{name}",
+        endpoint_path=expand_endpoint("dataTables/{name}", name=name),
         params=params or None,
         json=body_payload or None,
         error_message=f"Failed to update data table '{name}'",
@@ -585,7 +592,9 @@ def replace_data_table_rows(
         result = chronicle_request(
             client,
             method="POST",
-            endpoint_path=f"dataTables/{name}/dataTableRows:bulkReplace",
+            endpoint_path=expand_endpoint(
+                "dataTables/{name}/dataTableRows:bulkReplace", name=name
+            ),
             json={"requests": replace_requests},
             error_message=f"Failed to replace data table rows for '{name}'",
         )
@@ -712,7 +721,9 @@ def _update_data_table_rows(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"dataTables/{name}/dataTableRows:bulkUpdate",
+        endpoint_path=expand_endpoint(
+            "dataTables/{name}/dataTableRows:bulkUpdate", name=name
+        ),
         json={"requests": requests},
         error_message=f"Failed to update data table rows for '{name}'",
     )

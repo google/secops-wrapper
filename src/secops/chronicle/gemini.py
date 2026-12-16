@@ -21,6 +21,7 @@ import re
 from typing import Any
 
 from secops.chronicle.utils.request_utils import chronicle_request
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import APIError
 
 
@@ -417,10 +418,26 @@ def query_gemini(
             False
         )
 
+    endpoint_path: str | None = None
+    endpoint_validation_error: ValueError | None = None
+    if conversation_id:
+        endpoint_path = expand_endpoint(
+            "users/me/conversations/{conversation_id}/messages",
+            conversation_id=conversation_id,
+        )
+
     try:
         # Create a new conversation if one wasn't provided
         if not conversation_id:
             conversation_id = create_conversation(client)
+            try:
+                endpoint_path = expand_endpoint(
+                    "users/me/conversations/{conversation_id}/messages",
+                    conversation_id=conversation_id,
+                )
+            except ValueError as ve:
+                endpoint_validation_error = ve
+                raise
 
         payload = {
             "input": {
@@ -432,9 +449,7 @@ def query_gemini(
         response_data = chronicle_request(
             client,
             method="POST",
-            endpoint_path=(
-                f"users/me/conversations/{conversation_id}/messages"
-            ),
+            endpoint_path=endpoint_path,
             json=payload,
             error_message="Failed to query Gemini",
         )
@@ -442,6 +457,8 @@ def query_gemini(
         return GeminiResponse.from_api_response(response_data)
 
     except Exception as e:
+        if e is endpoint_validation_error:
+            raise
         error_message = f"Failed to query Gemini: {str(e)}"
         error_response_body = ""
 

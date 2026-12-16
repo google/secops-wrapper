@@ -34,6 +34,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_request_bytes,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 if TYPE_CHECKING:
     from secops.chronicle.client import ChronicleClient
@@ -109,7 +110,10 @@ def get_integration(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"integrations/{format_resource_id(integration_name)}",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}",
+            integration_name=format_resource_id(integration_name),
+        ),
         api_version=api_version,
     )
 
@@ -133,7 +137,10 @@ def delete_integration(
     chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"integrations/{format_resource_id(integration_name)}",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}",
+            integration_name=format_resource_id(integration_name),
+        ),
         api_version=api_version,
     )
 
@@ -231,7 +238,10 @@ def download_integration(
     return chronicle_request_bytes(
         client,
         method="GET",
-        endpoint_path=f"integrations/{integration_name}:export",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:export",
+            integration_name=integration_name,
+        ),
         api_version=api_version,
         params={"alt": "media"},
         headers={"Accept": "application/zip"},
@@ -264,7 +274,10 @@ def download_integration_dependency(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"integrations/{integration_name}:downloadDependency",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:downloadDependency",
+            integration_name=integration_name,
+        ),
         json={"dependency": dependency_name},
         api_version=api_version,
     )
@@ -347,9 +360,9 @@ def export_integration_items(
     return chronicle_request_bytes(
         client,
         method="GET",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}:"
-            "exportItems"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:exportItems",
+            integration_name=format_resource_id(integration_name),
         ),
         params=export_items,
         api_version=api_version,
@@ -382,7 +395,10 @@ def get_integration_affected_items(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"integrations/{integration_name}:fetchAffectedItems",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:fetchAffectedItems",
+            integration_name=integration_name,
+        ),
         api_version=api_version,
     )
 
@@ -437,7 +453,10 @@ def get_integration_dependencies(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"integrations/{integration_name}:fetchDependencies",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:fetchDependencies",
+            integration_name=integration_name,
+        ),
         api_version=api_version,
     )
 
@@ -478,7 +497,10 @@ def get_integration_restricted_agents(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"integrations/{integration_name}:fetchRestrictedAgents",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:fetchRestrictedAgents",
+            integration_name=integration_name,
+        ),
         params=params_fields,
         api_version=api_version,
     )
@@ -514,8 +536,11 @@ def get_integration_diff(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"integrations/{format_resource_id(integration_name)}"
-        f":fetch{diff_type.value}Diff",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:fetch{diff_type}Diff",
+            integration_name=format_resource_id(integration_name),
+            diff_type=diff_type.value,
+        ),
         api_version=api_version,
     )
 
@@ -546,8 +571,11 @@ def transition_integration(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"integrations/{format_resource_id(integration_name)}"
-        f":pushTo{target_mode.value}",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:pushTo{target_mode}",
+            integration_name=format_resource_id(integration_name),
+            target_mode=target_mode.value,
+        ),
         api_version=api_version,
     )
 
@@ -619,7 +647,10 @@ def update_integration(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"integrations/{format_resource_id(integration_name)}",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}",
+            integration_name=format_resource_id(integration_name),
+        ),
         json=body,
         params=params,
         api_version=api_version,
@@ -702,8 +733,10 @@ def update_custom_integration(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"integrations/"
-        f"{format_resource_id(integration_name)}:updateCustomIntegration",
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}:updateCustomIntegration",
+            integration_name=format_resource_id(integration_name),
+        ),
         json=body,
         params=params,
         api_version=api_version,

@@ -13,6 +13,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import SecOpsError
 
 # Use built-in StrEnum if Python 3.11+, otherwise create a compatible version
@@ -149,7 +150,7 @@ def get_reference_list(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"referenceLists/{name}",
+        endpoint_path=expand_endpoint("referenceLists/{name}", name=name),
         api_version=api_version,
         params=params if params else None,
         error_message=f"Failed to get reference list '{name}'",
@@ -251,7 +252,7 @@ def update_reference_list(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"referenceLists/{name}",
+        endpoint_path=expand_endpoint("referenceLists/{name}", name=name),
         api_version=api_version,
         params=params,
         json=payload,

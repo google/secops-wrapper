@@ -24,6 +24,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 def list_log_processing_pipelines(
@@ -83,7 +84,10 @@ def get_log_processing_pipeline(
     """
 
     extracted_pipeline_id = format_resource_id(pipeline_id)
-    endpoint_path = f"logProcessingPipelines/{extracted_pipeline_id}"
+    endpoint_path = expand_endpoint(
+        "logProcessingPipelines/{pipeline_id}",
+        pipeline_id=extracted_pipeline_id,
+    )
 
     return chronicle_request(
         client,
@@ -166,7 +170,10 @@ def update_log_processing_pipeline(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"logProcessingPipelines/{extracted_pipeline_id}",
+        endpoint_path=expand_endpoint(
+            "logProcessingPipelines/{pipeline_id}",
+            pipeline_id=extracted_pipeline_id,
+        ),
         params=params or None,
         json=pipeline,
         error_message="Failed to patch log processing pipeline",
@@ -202,7 +209,10 @@ def delete_log_processing_pipeline(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"logProcessingPipelines/{extracted_pipeline_id}",
+        endpoint_path=expand_endpoint(
+            "logProcessingPipelines/{pipeline_id}",
+            pipeline_id=extracted_pipeline_id,
+        ),
         params=params if params else None,
         error_message="Failed to delete log processing pipeline",
     )
@@ -227,8 +237,9 @@ def associate_streams(
         APIError: If the API request fails.
     """
     extracted_pipeline_id = format_resource_id(pipeline_id)
-    endpoint_path = (
-        f"logProcessingPipelines/{extracted_pipeline_id}:associateStreams"
+    endpoint_path = expand_endpoint(
+        "logProcessingPipelines/{pipeline_id}:associateStreams",
+        pipeline_id=extracted_pipeline_id,
     )
 
     return chronicle_request(
@@ -260,8 +271,9 @@ def dissociate_streams(
     """
 
     extracted_pipeline_id = format_resource_id(pipeline_id)
-    endpoint_path = (
-        f"logProcessingPipelines/{extracted_pipeline_id}:dissociateStreams"
+    endpoint_path = expand_endpoint(
+        "logProcessingPipelines/{pipeline_id}:dissociateStreams",
+        pipeline_id=extracted_pipeline_id,
     )
 
     return chronicle_request(

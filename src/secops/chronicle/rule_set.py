@@ -23,6 +23,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 def list_curated_rule_sets(
@@ -75,8 +76,9 @@ def get_curated_rule_set(client, rule_set_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            f"curatedRuleSetCategories/-/" f"curatedRuleSets/{rule_set_id}"
+        endpoint_path=expand_endpoint(
+            "curatedRuleSetCategories/-/curatedRuleSets/{rule_set_id}",
+            rule_set_id=rule_set_id,
         ),
         api_version=APIVersion.V1ALPHA,
         error_message=f"Failed to get rule set: {rule_set_id}",
@@ -134,7 +136,9 @@ def get_curated_rule_set_category(client, category_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"curatedRuleSetCategories/{category_id}",
+        endpoint_path=expand_endpoint(
+            "curatedRuleSetCategories/{category_id}", category_id=category_id
+        ),
         api_version=APIVersion.V1ALPHA,
         error_message=f"Failed to get rule set category: {category_id}",
     )
@@ -194,7 +198,9 @@ def get_curated_rule(client, rule_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"curatedRules/{rule_id}",
+        endpoint_path=expand_endpoint(
+            "curatedRules/{rule_id}", rule_id=rule_id
+        ),
         api_version=APIVersion.V1ALPHA,
         error_message=f"Failed to get curated rule: {rule_id}",
     )
@@ -331,17 +337,28 @@ def get_curated_rule_set_deployment(
     # Get the rule set by ID
     rule_set = get_curated_rule_set(client, rule_set_id)
 
-    rule_set_id = rule_set.get("name", "").split("curatedRuleSetCategories")[-1]
+    rule_set_name = rule_set.get("name", "")
+    name_suffix = rule_set_name.split("curatedRuleSetCategories/")[-1]
+    parts = name_suffix.split("/")
+    if len(parts) != 3 or parts[1] != "curatedRuleSets":
+        raise SecOpsError(
+            f"Unexpected curated rule set resource name: {rule_set_name!r}"
+        )
+    category_id, resolved_rule_set_id = parts[0], parts[2]
     response = chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            f"curatedRuleSetCategories{rule_set_id}"
-            f"/curatedRuleSetDeployments/{precision}"
+        endpoint_path=expand_endpoint(
+            "curatedRuleSetCategories/{category_id}/curatedRuleSets/"
+            "{rule_set_id}/curatedRuleSetDeployments/{precision}",
+            category_id=category_id,
+            rule_set_id=resolved_rule_set_id,
+            precision=precision,
         ),
         api_version=APIVersion.V1ALPHA,
         error_message=(
-            f"Failed to get curated rule set deployment: {rule_set_id}"
+            "Failed to get curated rule set deployment: "
+            f"{resolved_rule_set_id}"
         ),
     )
 
@@ -397,18 +414,16 @@ def _make_deployment_name(
     category_id: str, rule_set_id: str, precision: str, instance_id: str = None
 ):
     """Helper function to create a deployment name"""
+    suffix = expand_endpoint(
+        "curatedRuleSetCategories/{category_id}/curatedRuleSets/"
+        "{rule_set_id}/curatedRuleSetDeployments/{precision}",
+        category_id=category_id,
+        rule_set_id=rule_set_id,
+        precision=precision,
+    )
     if instance_id:
-        return (
-            f"{instance_id}/curatedRuleSetCategories/{category_id}"
-            f"/curatedRuleSets/{rule_set_id}"
-            f"/curatedRuleSetDeployments/{precision}"
-        )
-    else:
-        return (
-            f"curatedRuleSetCategories/{category_id}"
-            f"/curatedRuleSets/{rule_set_id}"
-            f"/curatedRuleSetDeployments/{precision}"
-        )
+        return f"{instance_id}/{suffix}"
+    return suffix
 
 
 def update_curated_rule_set_deployment(

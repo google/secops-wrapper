@@ -28,6 +28,10 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import (
+    expand_endpoint,
+    extract_resource_id,
+)
 from secops.exceptions import APIError
 
 # Forward declaration for type hinting to avoid circular import
@@ -437,7 +441,9 @@ def get_forwarder(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"forwarders/{forwarder_id}",
+        endpoint_path=expand_endpoint(
+            "forwarders/{forwarder_id}", forwarder_id=forwarder_id
+        ),
         error_message="Failed to get forwarder",
     )
 
@@ -562,7 +568,9 @@ def update_forwarder(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"forwarders/{forwarder_id}",
+        endpoint_path=expand_endpoint(
+            "forwarders/{forwarder_id}", forwarder_id=forwarder_id
+        ),
         params=params,
         json=payload,
         error_message="Failed to update forwarder",
@@ -588,7 +596,9 @@ def delete_forwarder(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"forwarders/{forwarder_id}",
+        endpoint_path=expand_endpoint(
+            "forwarders/{forwarder_id}", forwarder_id=forwarder_id
+        ),
         error_message="Failed to delete forwarder",
     )
 
@@ -736,24 +746,9 @@ def extract_forwarder_id(forwarder_name: str) -> str:
     Raises:
         ValueError: If the name is not in the expected format
     """
-    # Check for empty strings
-    if not forwarder_name:
-        raise ValueError("Forwarder name cannot be empty")
-
-    # If it's just an ID (no slashes), return it as is
-    if "/" not in forwarder_name:
-        # Validate that it looks like a UUID or a simple string identifier
-        return forwarder_name
-
-    segments = forwarder_name.split("/")
-    # Filter out empty segments (handles cases like "/")
-    segments = [s for s in segments if s]
-
-    if not segments:
-        raise ValueError(f"Invalid forwarder name format: {forwarder_name}")
-
-    # Return the last segment of the path
-    return segments[-1]
+    return extract_resource_id(
+        forwarder_name, collection="forwarders", field_name="forwarder_name"
+    )
 
 
 def ingest_log(
@@ -880,7 +875,9 @@ def ingest_log(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/logs:import",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/logs:import", log_type=log_type
+        ),
         json=payload,
         error_message="Failed to ingest log",
     )

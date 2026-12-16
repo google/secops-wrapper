@@ -18,7 +18,6 @@ This module provides functions to interact with the Chronicle Data Export API,
 allowing users to export Chronicle data to Google Cloud Storage buckets.
 """
 
-import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -28,8 +27,11 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import (
+    expand_endpoint,
+    get_rep_domain_for_region,
+)
 
-_REGION_RE = re.compile(r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 @dataclass
 class AvailableLogType:
@@ -58,16 +60,8 @@ def _get_base_url(client) -> str:
         The base URL for the Chronicle Data Export API
     """
     if client.region not in ["dev", "staging"]:
-        if (
-            not isinstance(client.region, str)
-            or not _REGION_RE.fullmatch(client.region)
-        ):
-            raise ValueError(
-                f"Invalid Chronicle region {client.region!r}: expected a "
-                "lowercase region identifier such as 'us', 'eu', or "
-                "'asia-southeast1'."
-            )
-        return f"https://chronicle.{client.region}.rep.googleapis.com/v1alpha"
+        rep_host = get_rep_domain_for_region(client.region)
+        return f"https://{rep_host}/v1alpha"
     return client.base_url
 
 
@@ -109,7 +103,10 @@ def get_data_export(client, data_export_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"dataExports/{data_export_id}",
+        endpoint_path=expand_endpoint(
+            "dataExports/{data_export_id}",
+            data_export_id=data_export_id,
+        ),
         error_message="Failed to get data export",
     )
 
@@ -251,7 +248,10 @@ def cancel_data_export(client, data_export_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"dataExports/{data_export_id}:cancel",
+        endpoint_path=expand_endpoint(
+            "dataExports/{data_export_id}:cancel",
+            data_export_id=data_export_id,
+        ),
         error_message="Failed to cancel data export",
     )
 
@@ -414,7 +414,10 @@ def update_data_export(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"dataExports/{data_export_id}",
+        endpoint_path=expand_endpoint(
+            "dataExports/{data_export_id}",
+            data_export_id=data_export_id,
+        ),
         params=params,
         json=payload,
         error_message="Failed to update data export",

@@ -23,6 +23,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_request,
     chronicle_paginated_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 
 @dataclass
@@ -158,7 +159,9 @@ def create_parser_extension(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"logTypes/{log_type}/parserExtensions",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parserExtensions", log_type=log_type
+        ),
         json=extension_config.to_dict(),
         error_message="Failed to create parser extension",
     )
@@ -183,7 +186,11 @@ def get_parser_extension(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"logTypes/{log_type}/parserExtensions/{extension_id}",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parserExtensions/{extension_id}",
+            log_type=log_type,
+            extension_id=extension_id,
+        ),
         error_message="Failed to get parser extension",
     )
 
@@ -215,7 +222,9 @@ def list_parser_extensions(
     """
     return chronicle_paginated_request(
         client,
-        path=f"logTypes/{log_type}/parserExtensions",
+        path=expand_endpoint(
+            "logTypes/{log_type}/parserExtensions", log_type=log_type
+        ),
         items_key="parserExtensions",
         page_size=page_size,
         page_token=page_token,
@@ -237,8 +246,10 @@ def activate_parser_extension(client, log_type: str, extension_id: str) -> None:
     chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            f"logTypes/{log_type}/parserExtensions/{extension_id}:activate"
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parserExtensions/{extension_id}:activate",
+            log_type=log_type,
+            extension_id=extension_id,
         ),
         error_message="Failed to activate parser extension",
     )
@@ -258,6 +269,10 @@ def delete_parser_extension(client, log_type: str, extension_id: str) -> None:
     chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"logTypes/{log_type}/parserExtensions/{extension_id}",
+        endpoint_path=expand_endpoint(
+            "logTypes/{log_type}/parserExtensions/{extension_id}",
+            log_type=log_type,
+            extension_id=extension_id,
+        ),
         error_message="Failed to delete parser extension",
     )

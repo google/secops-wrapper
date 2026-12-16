@@ -26,6 +26,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 
 if TYPE_CHECKING:
     from secops.chronicle.client import ChronicleClient
@@ -75,9 +76,9 @@ def list_integration_instances(
     return chronicle_paginated_request(
         client,
         api_version=api_version,
-        path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances"
+        path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances",
+            integration_name=format_resource_id(integration_name),
         ),
         items_key="integrationInstances",
         page_size=page_size,
@@ -113,9 +114,11 @@ def get_integration_instance(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances/{integration_instance_id}"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances/"
+            "{integration_instance_id}",
+            integration_name=format_resource_id(integration_name),
+            integration_instance_id=integration_instance_id,
         ),
         api_version=api_version,
     )
@@ -147,9 +150,11 @@ def delete_integration_instance(
     chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances/{integration_instance_id}"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances/"
+            "{integration_instance_id}",
+            integration_name=format_resource_id(integration_name),
+            integration_instance_id=integration_instance_id,
         ),
         api_version=api_version,
     )
@@ -213,9 +218,9 @@ def create_integration_instance(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances",
+            integration_name=format_resource_id(integration_name),
         ),
         api_version=api_version,
         json=body,
@@ -287,9 +292,11 @@ def update_integration_instance(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances/{integration_instance_id}"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances/"
+            "{integration_instance_id}",
+            integration_name=format_resource_id(integration_name),
+            integration_instance_id=integration_instance_id,
         ),
         api_version=api_version,
         json=body,
@@ -325,9 +332,11 @@ def execute_integration_instance_test(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances/{integration_instance_id}:executeTest"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances/"
+            "{integration_instance_id}:executeTest",
+            integration_name=format_resource_id(integration_name),
+            integration_instance_id=integration_instance_id,
         ),
         api_version=api_version,
     )
@@ -361,9 +370,11 @@ def get_integration_instance_affected_items(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances/{integration_instance_id}:fetchAffectedItems"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances/"
+            "{integration_instance_id}:fetchAffectedItems",
+            integration_name=format_resource_id(integration_name),
+            integration_instance_id=integration_instance_id,
         ),
         api_version=api_version,
     )
@@ -394,9 +405,10 @@ def get_default_integration_instance(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=(
-            f"integrations/{format_resource_id(integration_name)}/"
-            f"integrationInstances:fetchDefaultInstance"
+        endpoint_path=expand_endpoint(
+            "integrations/{integration_name}/integrationInstances"
+            ":fetchDefaultInstance",
+            integration_name=format_resource_id(integration_name),
         ),
         api_version=api_version,
     )

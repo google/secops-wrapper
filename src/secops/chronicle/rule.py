@@ -25,6 +25,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import APIError, SecOpsError
 
 
@@ -74,7 +75,9 @@ def get_rule(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"rules/{rule_id}",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}", allow_at=True, rule_id=rule_id
+        ),
         api_version=api_version,
         error_message="Failed to get rule",
     )
@@ -149,7 +152,9 @@ def update_rule(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"rules/{rule_id}",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}", allow_at=True, rule_id=rule_id
+        ),
         api_version=api_version,
         params=params,
         json=body,
@@ -183,7 +188,9 @@ def delete_rule(
     return chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"rules/{rule_id}",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}", allow_at=True, rule_id=rule_id
+        ),
         api_version=api_version,
         params=params,
         error_message="Failed to delete rule",
@@ -247,7 +254,9 @@ def get_rule_deployment(
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"rules/{rule_id}/deployment",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}/deployment", allow_at=True, rule_id=rule_id
+        ),
         api_version=api_version,
         error_message="Failed to get rule deployment",
     )
@@ -502,7 +511,9 @@ def update_rule_deployment(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"rules/{rule_id}/deployment",
+        endpoint_path=expand_endpoint(
+            "rules/{rule_id}/deployment", allow_at=True, rule_id=rule_id
+        ),
         api_version=api_version,
         params=params,
         json=body,

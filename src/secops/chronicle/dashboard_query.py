@@ -23,6 +23,7 @@ from typing import Any
 from secops.exceptions import APIError
 from secops.chronicle.models import InputInterval
 from secops.chronicle.utils.request_utils import chronicle_request
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.chronicle.utils.format_utils import (
     format_resource_id,
     parse_json_list,
@@ -93,6 +94,9 @@ def get_execute_query(client, query_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"dashboardQueries/{format_resource_id(query_id)}",
+        endpoint_path=expand_endpoint(
+            "dashboardQueries/{query_id}",
+            query_id=format_resource_id(query_id),
+        ),
         error_message="Failed to get query",
     )

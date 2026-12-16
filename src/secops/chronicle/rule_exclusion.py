@@ -28,6 +28,7 @@ from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
 )
+from secops.chronicle.utils.url_utils import expand_endpoint
 from secops.exceptions import SecOpsError
 
 # Use built-in StrEnum if Python 3.11+, otherwise create a compatible version
@@ -136,7 +137,9 @@ def get_rule_exclusion(client, exclusion_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"findingsRefinements/{exclusion_id}",
+        endpoint_path=expand_endpoint(
+            "findingsRefinements/{exclusion_id}", exclusion_id=exclusion_id
+        ),
         error_message="Failed to get rule exclusion",
     )
 
@@ -222,7 +225,9 @@ def patch_rule_exclusion(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"findingsRefinements/{exclusion_id}",
+        endpoint_path=expand_endpoint(
+            "findingsRefinements/{exclusion_id}", exclusion_id=exclusion_id
+        ),
         params=params,
         json=body,
         error_message="Failed to update rule exclusion",
@@ -251,8 +256,9 @@ def compute_rule_exclusion_activity(
     """
     exclusion_id = format_resource_id(exclusion_id)
 
-    endpoint_path = (
-        f"findingsRefinements/{exclusion_id}:computeFindingsRefinementActivity"
+    endpoint_path = expand_endpoint(
+        "findingsRefinements/{exclusion_id}:computeFindingsRefinementActivity",
+        exclusion_id=exclusion_id,
     )
 
     body = {}
@@ -300,7 +306,10 @@ def get_rule_exclusion_deployment(client, exclusion_id: str) -> dict[str, Any]:
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"findingsRefinements/{exclusion_id}/deployment",
+        endpoint_path=expand_endpoint(
+            "findingsRefinements/{exclusion_id}/deployment",
+            exclusion_id=exclusion_id,
+        ),
         error_message="Failed to get rule exclusion deployment",
     )
 
@@ -327,7 +336,10 @@ def update_rule_exclusion_deployment(
         APIError: If the API request fails
     """
     exclusion_id = format_resource_id(exclusion_id)
-    endpoint_path = f"findingsRefinements/{exclusion_id}/deployment"
+    endpoint_path = expand_endpoint(
+        "findingsRefinements/{exclusion_id}/deployment",
+        exclusion_id=exclusion_id,
+    )
 
     params = {}
     if update_mask:

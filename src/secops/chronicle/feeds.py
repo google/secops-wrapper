@@ -17,7 +17,6 @@ Provides ingestion feed management functionality for Chronicle.
 """
 
 import json
-import os
 import sys
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any, TypedDict
@@ -26,6 +25,10 @@ from secops.chronicle.models import APIVersion
 from secops.chronicle.utils.request_utils import (
     chronicle_paginated_request,
     chronicle_request,
+)
+from secops.chronicle.utils.url_utils import (
+    expand_endpoint,
+    extract_resource_id,
 )
 
 # Use built-in StrEnum if Python 3.11+, otherwise create a compatible version
@@ -185,11 +188,13 @@ def get_feed(
     Raises:
         APIError: If the API request fails
     """
-    feed_id = os.path.basename(feed_id)
+    feed_id = extract_resource_id(
+        feed_id, collection="feeds", field_name="feed_id"
+    )
     return chronicle_request(
         client,
         method="GET",
-        endpoint_path=f"feeds/{feed_id}",
+        endpoint_path=expand_endpoint("feeds/{feed_id}", feed_id=feed_id),
         api_version=api_version,
         error_message="Failed to get feed",
     )
@@ -259,7 +264,7 @@ def update_feed(
     return chronicle_request(
         client,
         method="PATCH",
-        endpoint_path=f"feeds/{feed_id}",
+        endpoint_path=expand_endpoint("feeds/{feed_id}", feed_id=feed_id),
         api_version=api_version,
         params=params if params else None,
         json=feed_config.to_dict(),
@@ -283,7 +288,7 @@ def delete_feed(
     chronicle_request(
         client,
         method="DELETE",
-        endpoint_path=f"feeds/{feed_id}",
+        endpoint_path=expand_endpoint("feeds/{feed_id}", feed_id=feed_id),
         api_version=api_version,
         error_message="Failed to delete feed",
     )
@@ -308,7 +313,9 @@ def disable_feed(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"feeds/{feed_id}:disable",
+        endpoint_path=expand_endpoint(
+            "feeds/{feed_id}:disable", feed_id=feed_id
+        ),
         api_version=api_version,
         error_message="Failed to disable feed",
     )
@@ -333,7 +340,9 @@ def enable_feed(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"feeds/{feed_id}:enable",
+        endpoint_path=expand_endpoint(
+            "feeds/{feed_id}:enable", feed_id=feed_id
+        ),
         api_version=api_version,
         error_message="Failed to enable feed",
     )
@@ -358,7 +367,9 @@ def generate_secret(
     return chronicle_request(
         client,
         method="POST",
-        endpoint_path=f"feeds/{feed_id}:generateSecret",
+        endpoint_path=expand_endpoint(
+            "feeds/{feed_id}:generateSecret", feed_id=feed_id
+        ),
         api_version=api_version,
         error_message="Failed to generate secret",
     )

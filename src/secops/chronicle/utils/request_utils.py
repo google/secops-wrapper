@@ -22,6 +22,7 @@ import requests
 from google.auth.exceptions import GoogleAuthError
 
 from secops.chronicle.models import APIVersion
+from secops.chronicle.utils.url_utils import build_request_url
 from secops.exceptions import APIError
 
 _LIBRARY_VERSION = _metadata_version("secops")
@@ -261,15 +262,7 @@ def chronicle_request(
     # - RPC-style methods e.g: ":validateQuery" -> .../{instance_id}:validateQuery
     # - Legacy paths e.g: "legacy:..." -> .../{instance_id}/legacy:...
     # - normal paths e.g: "curatedRules/..." -> .../{instance_id}/curatedRules/...
-    if api_version:
-        base = f"{client.base_url(api_version)}/{client.instance_id}"
-    else:
-        base = f"{client.base_url}/{client.instance_id}"
-
-    if endpoint_path.startswith(":"):
-        url = f"{base}{endpoint_path}"
-    else:
-        url = f'{base}/{endpoint_path.lstrip("/")}'
+    url = build_request_url(client, endpoint_path, api_version=api_version)
 
     # Merge x-goog-api-client with any caller-supplied headers.
     # Caller-supplied values take precedence.
@@ -385,12 +378,7 @@ def chronicle_request_bytes(
             expected_status, or a network or authentication error occurs.
     """
 
-    base = f"{client.base_url(api_version)}/{client.instance_id}"
-
-    if endpoint_path.startswith(":"):
-        url = f"{base}{endpoint_path}"
-    else:
-        url = f'{base}/{endpoint_path.lstrip("/")}'
+    url = build_request_url(client, endpoint_path, api_version=api_version)
 
     merged_headers = {"x-goog-api-client": _build_api_client_header(endpoint_path)}
     if headers:
@@ -421,11 +409,12 @@ def chronicle_request_bytes(
         status_ok = response.status_code == expected_status
 
     if not status_ok:
+        base_msg = error_message or "API request failed"
         # try json for detail, else preview text
         try:
             data = response.json()
             raise APIError(
-                f"{error_message or 'API request failed'}: method={method}, url={url}, "
+                f"{base_msg}: method={method}, url={url}, "
                 f"status={response.status_code}, response={data}"
             ) from None
         except ValueError:
@@ -433,7 +422,7 @@ def chronicle_request_bytes(
                 getattr(response, "text", ""), limit=MAX_BODY_CHARS
             )
             raise APIError(
-                f"{error_message or 'API request failed'}: method={method}, url={url}, "
+                f"{base_msg}: method={method}, url={url}, "
                 f"status={response.status_code}, response_text={preview}"
             ) from None
 
