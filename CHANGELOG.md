@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Request URLs are now built from validated templates and restricted to Chronicle API hosts
   - Post-initialization overrides of `client.base_url` pointing to non-Chronicle hosts now raise `ValueError`
 
+### Fixed
+- `secops config set` persisting inherited config defaults (e.g. from a local `.secops/config.json`) to the target config file when setting other keys
+- Quadratic regex backtracking in `split_xml_logs()` on malformed XML input
+  - XML document boundaries are now detected with a linear scan; behavior for well-formed input is unchanged
+
+
 ## [0.44.1] - 2026-05-21
 ### Fixed
 - `trigger_github_checks()` 404 error caused by duplicated `projects/locations/instances` path segments in the `runAnalysis` API request URL
