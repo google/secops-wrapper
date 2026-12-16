@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.44.2] - 2026-12-16
+### Security
+- Hardened validation of Chronicle region, project, and resource identifiers and outbound request URLs
+  - Request URLs are now built from validated templates and restricted to Chronicle API hosts
+  - Post-initialization overrides of `client.base_url` pointing to non-Chronicle hosts now raise `ValueError`
+
 ## [0.44.1] - 2026-05-21
 ### Fixed
 - `trigger_github_checks()` 404 error caused by duplicated `projects/locations/instances` path segments in the `runAnalysis` API request URL
