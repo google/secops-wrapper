@@ -193,6 +193,27 @@ class TestChronicleStats(unittest.TestCase):
         self.assertIn("API request failed", str(context.exception))
         self.assertIn("status=500", str(context.exception))
 
+    def test_bool_bytes_and_uint64_in_scalars_and_lists(self) -> None:
+        """Keep false, empty bytes and exact unsigned values in both forms."""
+        maximum = "18446744073709551615"
+        values = [
+            {"boolVal": False},
+            {"bytesVal": "/w=="},
+            {"uint64Val": maximum},
+            {"bytesVal": ""},
+            {"uint64Val": "0"},
+        ]
+        cells = [{"value": value} for value in values]
+        cells.append({"list": {"values": values}})
+        stats = {"results": [{"column": "x", "values": cells}]}
+
+        rows = process_stats_results(stats)["rows"]
+        expected = [False, "/w==", maximum, "", "0"]
+        self.assertEqual([row["x"] for row in rows[:-1]], expected)
+        self.assertEqual(rows[-1]["x"], expected)
+        self.assertIs(rows[0]["x"], False)
+        self.assertIs(rows[-1]["x"][0], False)
+
     def test_process_stats_results_empty(self) -> None:
         result = process_stats_results({})
         self.assertEqual(result["total_rows"], 0)
