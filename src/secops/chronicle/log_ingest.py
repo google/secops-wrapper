@@ -301,38 +301,44 @@ def split_xml_logs(log_content: str) -> list[str]:
     Returns:
         List of individual XML log entries
     """
-    # Linear scan for XML document boundaries. A regex with lazy quantifiers
-    # under DOTALL backtracks quadratically on malformed input with many
-    # unclosed tags, so it is avoided here.
-
     results = []
-    pos = 0
-    end = len(log_content)
-    while pos < end:
-        start = log_content.find("<", pos)
-        if start == -1 or start + 1 >= end:
-            break
-        next_char = log_content[start + 1]
-        is_prolog = log_content.startswith("?xml", start + 1)
-        if not (is_prolog or next_char.isalnum() or next_char in "_-"):
-            # Not an opening tag or XML prolog (e.g. `</`, `<!`); skip it.
-            pos = start + 1
+    start = None
+    depth = pos = 0
+    # Match one tag at a time so an unclosed tag cannot scan past the next '<'.
+    token = re.compile(
+        r"""<!--|<!\[CDATA\[|<\?|</?[\w:-](?:[^<>"']|"[^"<]*"|'[^'<]*')*>"""
+    )
+    delimiters = {"<!--": "-->", "<![CDATA[": "]]>", "<?": "?>"}
+    while match := token.search(log_content, pos):
+        tag = match.group()
+        pos = match.end()
+        if tag in delimiters:
+            if start is None and log_content.startswith("<?xml", match.start()):
+                start = match.start()
+            suffix = delimiters[tag]
+            end = log_content.find(suffix, pos)
+            if end < 0:
+                if start is None:
+                    start = match.start()
+                break
+            pos = end + len(suffix)
             continue
-        # End of the opening tag / prolog.
-        tag_end = log_content.find(">", start + 1)
-        if tag_end == -1:
-            break
-        # First closing tag after it.
-        close_start = log_content.find("</", tag_end + 1)
-        if close_start == -1:
-            break
-        close_end = log_content.find(">", close_start + 2)
-        if close_end == -1:
-            break
-        results.append(log_content[start : close_end + 1].strip())
-        pos = close_end + 1
+        if tag.startswith("</"):
+            if depth == 0:
+                continue
+            depth -= 1
+        else:
+            if start is None:
+                start = match.start()
+            if not tag.endswith("/>"):
+                depth += 1
+        if depth == 0:
+            results.append(log_content[start:pos])
+            start = None
 
     if results:
+        if start is not None:
+            results.append(log_content[start:].strip())
         return results
 
     # If no XML was identified, fall back to line splitting
