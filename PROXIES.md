@@ -4,10 +4,10 @@ The SecOps SDK supports HTTP/HTTPS proxies through standard environment variable
 
 ## Table of Contents
 - [Basic Proxy Configuration](#basic-proxy-configuration)
-- [Authentication Methods](#authentication-methods)
-- [Environment Variables](#environment-variables)
+- [Authentication Methods](#authentication)
+- [Environment Variables](#environment-variables-reference)
 - [Programmatic Configuration](#programmatic-configuration)
-- [SSL/TLS Certificates](#ssltls-certificates)
+- [SSL/TLS Certificates](#ssltls-configuration)
 - [Troubleshooting](#troubleshooting)
 
 ## Basic Proxy Configuration
@@ -89,32 +89,17 @@ client = SecOpsClient(credentials=your_credentials)  # Uses proxy
 
 ## SSL/TLS Configuration
 
-### Custom Certificates
+If your proxy uses a private CA, set `REQUESTS_CA_BUNDLE` to a trusted CA
+bundle before creating the client. Include the CA certificates needed for
+direct connections as well.
 
-If your proxy uses custom SSL certificates:
-
-```python
-import os
-
-# Option 1: Specify CA certificate
-os.environ['REQUESTS_CA_BUNDLE'] = '/path/to/your/cert.pem'
-
-# Option 2: Specify CA certificate directory
-os.environ['REQUESTS_CA_PATH'] = '/path/to/your/certs/dir'
+```sh
+export REQUESTS_CA_BUNDLE=/path/to/ca-bundle.pem
 ```
 
-### Self-signed Certificates (Not Recommended for Production)
-
-```python
-import os
-import urllib3
-
-# Disable SSL verification warnings
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-# Set verify=False in your requests (NOT recommended for production)
-os.environ['PYTHONWARNINGS'] = 'ignore:Unverified HTTPS request'
-```
+For a certificate directory, run OpenSSL's `c_rehash` on the directory first
+and set the same variable to its path. Keep certificate verification enabled.
+See [Requests certificate verification](https://requests.readthedocs.io/en/stable/user/advanced/#ssl-cert-verification).
 
 ## Required Proxy Access
 
@@ -163,8 +148,7 @@ logging.getLogger("urllib3").setLevel(logging.DEBUG)
 | `HTTP_PROXY` | Proxy for HTTP traffic |
 | `HTTPS_PROXY` | Proxy for HTTPS traffic |
 | `NO_PROXY` | Comma-separated list of hosts to exclude from proxying |
-| `REQUESTS_CA_BUNDLE` | Path to CA certificate bundle |
-| `REQUESTS_CA_PATH` | Path to directory containing CA certificates |
+| `REQUESTS_CA_BUNDLE` | Path to a CA bundle or hashed certificate directory |
 
 ## Best Practices
 
