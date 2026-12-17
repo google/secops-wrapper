@@ -95,6 +95,7 @@ def test_setup_client(monkeypatch):
 
     # Locate the module object that contains setup_client
     setup_mod = inspect.getmodule(setup_client)
+    monkeypatch.setattr(setup_mod, "load_config", lambda: {})
 
     # Fake chronicle object returned by FakeClient.chronicle()
     fake_chronicle = MagicMock(name="Chronicle")
@@ -217,11 +218,16 @@ def test_time_config():
         }
 
         # Save config
-        with patch("secops.cli.constants.CONFIG_FILE", config_file):
+        with patch.multiple(
+            "secops.cli.utils.config_utils",
+            CONFIG_DIR=config_file.parent,
+            CONFIG_FILE=config_file,
+        ):
             save_config(test_config)
+            assert config_file.is_file()
 
             # Load config
-            loaded_config = load_config()
+            loaded_config = load_config(scope="global")
 
             # Verify values
             assert loaded_config.get("start_time") == "2023-01-01T00:00:00Z"
