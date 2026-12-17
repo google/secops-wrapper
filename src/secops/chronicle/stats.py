@@ -96,7 +96,8 @@ def process_stats_results(stats: dict[str, Any]) -> dict[str, Any]:
         stats: Stats search results from API
 
     Returns:
-        Processed statistics with columns, rows, and total_rows
+        Processed statistics with columns, rows, and total_rows. Bytes and
+        unsigned 64-bit integers retain their Base64 and decimal strings.
     """
     processed_results = {"total_rows": 0, "columns": [], "rows": []}
 
@@ -124,6 +125,12 @@ def process_stats_results(stats: dict[str, Any]) -> dict[str, Any]:
                     values.append(float(val["doubleVal"]))
                 elif "stringVal" in val:
                     values.append(val["stringVal"])
+                elif "boolVal" in val:
+                    values.append(val["boolVal"])
+                elif "bytesVal" in val:
+                    values.append(val["bytesVal"])
+                elif "uint64Val" in val:
+                    values.append(val["uint64Val"])
                 elif "timestampVal" in val:
                     values.append(
                         datetime.fromisoformat(
@@ -142,6 +149,12 @@ def process_stats_results(stats: dict[str, Any]) -> dict[str, Any]:
                         list_values.append(float(list_val["doubleVal"]))
                     elif "stringVal" in list_val:
                         list_values.append(list_val["stringVal"])
+                    elif "boolVal" in list_val:
+                        list_values.append(list_val["boolVal"])
+                    elif "bytesVal" in list_val:
+                        list_values.append(list_val["bytesVal"])
+                    elif "uint64Val" in list_val:
+                        list_values.append(list_val["uint64Val"])
                     elif "timestampVal" in list_val:
                         list_values.append(
                             datetime.fromisoformat(
