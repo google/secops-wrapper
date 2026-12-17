@@ -119,12 +119,28 @@ Details:       User logon successful
 
     def test_xml_splitter(self):
         """Test XML log splitter."""
-        # Create properly formatted XML content
-        xml_logs = """<?xml version="1.0"?><event id="1"><data>test1</data></event><?xml version="1.0"?><event id="2"><data>test2</data></event>"""
-        result = log_ingest.split_xml_logs(xml_logs)
-        self.assertEqual(len(result), 2)
-        self.assertIn('id="1"', result[0])
-        self.assertIn('id="2"', result[1])
+        first = '<?xml version="1.0"?><event id="1"><data>test1</data></event>'
+        second = '<?xml version="1.0"?><event id="2"><data>test2</data></event>'
+        self.assertEqual(
+            log_ingest.split_xml_logs(first + second), [first, second]
+        )
+
+    def test_xml_splitter_preserves_nested_content(self) -> None:
+        """Only the outer element ends a record."""
+        first = (
+            '<event xmlns:x="urn:x"><x:data>ok</x:data>tail'
+            '<!-- </event> --><![CDATA[</event>]]><event/></event>'
+        )
+        second = '<event id="a>b"/>'
+        self.assertEqual(
+            log_ingest.split_xml_logs(first + second), [first, second]
+        )
+
+    def test_xml_splitter_keeps_incomplete_final_record(self) -> None:
+        """Keep partial input after a complete record."""
+        self.assertEqual(
+            log_ingest.split_xml_logs("<a/><b><!--"), ["<a/>", "<b><!--"]
+        )
 
     def test_xml_splitter_adjacent_elements(self):
         """Test XML splitter separates adjacent root elements."""
